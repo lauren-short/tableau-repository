@@ -3184,6 +3184,21 @@ renderStage();
   .photo{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .thumb{width:84px;height:47px;border-radius:6px;background:#dfe6f0 center/cover;border:1px solid var(--line)}
   .hint{font-size:12px;color:var(--mut);line-height:1.45;margin-top:5px}
+  .pgnav{display:flex;gap:6px;padding:10px 18px 0;background:var(--bg)}
+  .pgnav button{all:unset;box-sizing:border-box;cursor:pointer;padding:9px 16px;border-radius:10px 10px 0 0;font-size:13px;font-weight:700;color:var(--mut);border:1px solid transparent;border-bottom:0}
+  .pgnav button.on{background:#fff;color:var(--navy);border-color:var(--line)}
+  .tw{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:auto}
+  table.st{width:100%;border-collapse:collapse;font-size:13px;min-width:1080px}
+  table.st th{position:sticky;top:0;background:#f6f8fb;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--mut);text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  table.st td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.st .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  table.st tr.tot td{font-weight:800;background:#f6f8fb;border-bottom:0}
+  table.st input[type=text]{width:100%;height:30px;font-size:13px}
+  table.st td.nmc{min-width:200px}table.st td.chc{min-width:240px}table.st td.cc{min-width:250px}table.st textarea{font-size:13px;padding:6px 8px;resize:vertical}
+  .pill{display:inline-block;border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:800;color:#fff;white-space:nowrap}
+  .ixb{font-weight:800;font-size:15px}
+  .xbtn{all:unset;cursor:pointer;color:var(--mut);padding:4px 8px;border-radius:7px;font-size:16px;line-height:1}.xbtn:hover{background:var(--badbg);color:var(--bad)}
+  .tw select{height:30px;font-size:12.5px}
   .empty{padding:60px 20px;text-align:center;color:var(--mut)}
 </style>
 </head>
@@ -3196,11 +3211,14 @@ renderStage();
   <label class="fld">Years <input type="text" id="yrPrev" style="width:64px" placeholder="earlier"> <input type="text" id="yr" style="width:64px" placeholder="this year"></label>
   <button class="btn" id="xlsBtn" type="button">Segments workbook (.xlsx)</button>
 </div>
+<div class="pgnav" id="pgNav"><button data-p="table" type="button">1 · Segment table</button><button data-p="code" type="button">2 · By code</button><button data-p="slides" type="button">3 · Segment slides</button></div>
 <div class="note" id="msg"></div>
-<div class="wrap">
+<div id="tbl" style="padding:14px 18px 24px"></div>
+<div class="wrap" id="slidesWrap">
   <div class="panel" id="list"></div>
   <div class="panel" id="main"></div>
 </div>
+<div class="dlg" id="askDlg" hidden><div style="max-width:440px"><h3 id="askT"></h3><p id="askP" style="white-space:pre-line"></p><div class="dbtn"><button class="btn" id="askNo" type="button">Cancel</button><button class="btn primary" id="askYes" type="button">Continue</button></div></div></div>
 <div class="dlg" id="impDlg" hidden><div id="impBody"></div></div>
 <div class="pop" id="pop" hidden></div>
 <script>
@@ -3220,7 +3238,7 @@ const BANDS=[
 const bandOf=i=>{i=Math.round(i);return i>=150?0:i>=120?1:i>=80?2:i>=50?3:4;};
 
 /* ------------------------------------------------------------------ state */
-const S={client:'',rows:[],by:{},tc:0,tm:0,segs:[],mode:'build',minShare:5,sel:null,view:'card',tab:'content',
+const S={client:'',rows:[],by:{},tc:0,tm:0,segs:[],mode:'build',minShare:5,sel:null,page:'table',view:'card',tab:'content',
   year:String(new Date().getFullYear()),prevYear:'',style:{pos:'tr',size:100},locked:false,ref:null,drift:null,notes:[]};
 const segById=id=>S.segs.find(s=>s.id===id);
 const rowOf=c=>S.by[c];
@@ -3378,6 +3396,8 @@ window.__segPlan=function(pre){
 };
 
 /* ------------------------------------------------------------------ UI */
+function ask(title,text,yes){return new Promise(res=>{$('askT').textContent=title;$('askP').textContent=text||'';$('askYes').textContent=yes||'Continue';$('askDlg').hidden=false;
+  const done=v=>{$('askDlg').hidden=true;res(v);};$('askYes').onclick=()=>done(true);$('askNo').onclick=()=>done(false);});}
 function msg(kind,html){$('msg').innerHTML=html?'<div class="box '+kind+'">'+html+'</div>':'';}
 function unassigned(){const have=new Set(S.segs.flatMap(s=>s.codes));return S.rows.map(r=>r.code).filter(c=>!have.has(c));}
 function dupCodes(){const seen={},d=[];for(const s of S.segs)for(const c of s.codes){if(seen[c])d.push(c);seen[c]=1;}return d;}
@@ -3397,7 +3417,7 @@ function renderList(){
   $('list').innerHTML=h;
   $('list').querySelectorAll('.srow').forEach(b=>b.onclick=()=>{S.sel=b.dataset.id;render();});
   $('list').querySelectorAll('[data-un]').forEach(b=>b.onclick=e=>openMove(b,b.dataset.un,null));
-  const a=$('addSeg');if(a)a.onclick=()=>{const s={id:uid(),name:'New segment',codes:[],photo:null,lines:null,prev:null};S.segs.push(s);S.sel=s.id;render();};
+  const a=$('addSeg');if(a)a.onclick=newSeg;
 }
 function bandFlag(s){
   if(s.prev==null||!isFinite(s.prev))return '';
@@ -3423,7 +3443,7 @@ function renderMain(){
 <label class="f">Card details <span style="text-transform:none;font-weight:500">(filled from the data — edit freely)</span></label>
 <textarea id="lines" rows="5">${esc(segLines(s).join('\n'))}</textarea>
 <div class="row2">${s.lines?'<button class="btn sm" id="linesReset" type="button">Reset to the data</button>':''}<span class="hint" style="margin:0">Index and codes lines are added automatically.</span></div>
-<div class="row2" style="margin-top:16px"><label class="fld">Merge into <select id="mergeSel"><option value="">choose…</option>${S.segs.filter(x=>x!==s).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label><button class="btn sm" id="mergeBtn" type="button" ${S.locked?'disabled':''}>Merge</button><button class="btn sm" id="delSeg" type="button" ${S.locked?'disabled':''}>Delete segment</button></div>`;
+<div class="row2" style="margin-top:16px"><label class="fld">Merge into <select id="mergeSel"><option value="">choose…</option>${S.segs.filter(x=>x!==s).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label><button class="btn sm" id="mergeBtn" type="button" ${S.locked?'disabled':''}>Merge</button><button class="btn sm" id="delSeg" type="button" ${S.locked&&s.codes.length?'disabled':''}>Delete segment</button></div>`;
   }
   M.innerHTML=h;wireMain(s);
 }
@@ -3437,11 +3457,11 @@ function wireMain(s){
   const pi=$('photoIn');if(pi)pi.onchange=async e=>{const f=e.target.files[0];if(!f)return;try{s.photo=await shrinkPhoto(f);render();}catch(err){msg('err','That picture couldn’t be read.');}};
   const pd=$('photoDel');if(pd)pd.onclick=()=>{s.photo=null;render();};
   M.querySelectorAll('#codeChips .code').forEach(b=>b.onclick=()=>{if(S.locked){msg('info','Codes are locked to the existing segmentation. Use <b>Unlock…</b> to change them.');return;}openMove(b,b.dataset.c,s);});
-  const ul=$('unlock');if(ul)ul.onclick=()=>{if(confirm('Unlock the codes?\n\nMoving codes changes who is in each segment, so this year’s cards will no longer line up exactly with last year’s.')){S.locked=false;render();}};
+  const ul=$('unlock');if(ul)ul.onclick=unlockAsk;
   const ln=$('lines');if(ln)ln.oninput=()=>{s.lines=ln.value.split('\n').map(x=>x.trim()).filter(Boolean);$('stage').innerHTML=cardSVG(s);S.view='card';};
   const lr=$('linesReset');if(lr)lr.onclick=()=>{s.lines=null;render();};
   const mb=$('mergeBtn');if(mb)mb.onclick=()=>{const t=segById($('mergeSel').value);if(!t)return;t.codes=t.codes.concat(s.codes).sort();S.segs=S.segs.filter(x=>x!==s);S.sel=t.id;render();};
-  const ds=$('delSeg');if(ds)ds.onclick=()=>{if(s.codes.length&&!confirm('Delete “'+s.name+'”? Its '+s.codes.length+' codes will be left without a segment.'))return;S.segs=S.segs.filter(x=>x!==s);S.sel=S.segs[0]?S.segs[0].id:null;render();};
+  const ds=$('delSeg');if(ds)ds.onclick=()=>delSeg(s);
 }
 function openMove(btn,code,from){
   const p=$('pop'),r=S.by[code],rect=btn.getBoundingClientRect();
@@ -3449,19 +3469,72 @@ function openMove(btn,code,from){
   p.innerHTML=`<h4>Code ${code}${r?' · '+esc(r.name):''}</h4><p>${r?'Index '+Math.round(r.idx)+' · avg age '+Math.round(r.avgAge||0)+' · '+esc(r.kids||'')+' · '+esc(r.mar||''):''}${iss.length?'<br><b>Worth a look:</b> '+esc(iss.join('; ')):''}</p><select id="mvSel"><option value="">Move to…</option>${S.segs.filter(x=>x!==from).map(x=>`<option value="${x.id}">${esc(x.name)} (${Math.round(segIdx(x))})</option>`).join('')}<option value="__new">A new segment</option></select><div class="row2"><button class="btn sm" id="mvX" type="button">Cancel</button><button class="btn sm primary" id="mvGo" type="button">Move</button></div>`;
   p.hidden=false;p.style.left=Math.min(innerWidth-310,Math.max(8,rect.left))+'px';p.style.top=Math.min(innerHeight-220,rect.bottom+6)+'px';
   $('mvX').onclick=()=>p.hidden=true;
-  $('mvGo').onclick=()=>{const v=$('mvSel').value;if(!v)return;
-    if(from)from.codes=from.codes.filter(c=>c!==code);
-    if(v==='__new'){const n={id:uid(),name:'New segment',codes:[code],photo:null,lines:null,prev:null};S.segs.push(n);S.sel=n.id;}
-    else{const t=segById(v);t.codes=t.codes.concat([code]).sort();}
-    p.hidden=true;render();};
+  $('mvGo').onclick=()=>{const v=$('mvSel').value;if(!v)return;moveCode(code,v);p.hidden=true;render();};
 }
 document.addEventListener('mousedown',e=>{const p=$('pop');if(!p.hidden&&!p.contains(e.target)&&!e.target.closest('.code'))p.hidden=true;});
+async function unlockAsk(){if(await ask('Unlock the codes?','Moving codes changes who is in each segment, so this year’s cards will no longer line up exactly with last year’s.','Unlock')){S.locked=false;render();}}
+async function delSeg(s){
+  if(s.codes.length&&!await ask('Delete “'+s.name+'”?','Its '+s.codes.length+' code'+(s.codes.length>1?'s':'')+' will be left without a segment so you can place them elsewhere.','Delete'))return;
+  S.segs=S.segs.filter(x=>x!==s);if(S.sel===s.id)S.sel=S.segs[0]?S.segs[0].id:null;render();}
+function newSeg(){const s={id:uid(),name:'New segment',codes:[],photo:null,lines:null,prev:null};S.segs.push(s);S.sel=s.id;render();return s;}
+function moveCode(code,to){
+  for(const s of S.segs)s.codes=s.codes.filter(c=>c!==code);
+  if(to==='__new'){const n={id:uid(),name:'New segment',codes:[code],photo:null,lines:null,prev:null};S.segs.push(n);S.sel=n.id;}
+  else if(to){const t=segById(to);if(t)t.codes=t.codes.concat([code]).sort();}
+}
+const pct=x=>(x*100).toFixed(1)+'%';
+function chipHTML(s,c){const r=S.by[c],iss=s?fitIssues(s,c):[];return `<button class="code${iss.length?' bad':''}${S.locked?' lock':''}" data-c="${c}" ${s?`data-s="${s.id}"`:''} type="button" title="${esc((r?r.name+' · index '+Math.round(r.idx):'')+(iss.length?' · worth a look: '+iss.join('; '):''))}">${c}<small>${r?Math.round(r.idx):''}</small></button>`;}
+function renderTable(){
+  const T=$('tbl');
+  if(!S.rows.length){T.innerHTML='<div class="empty">Load a look-alike report first.</div>';return;}
+  const ord=orderedSegs(),all=stat(S.rows.map(r=>r.code));
+  let h=`<div class="row2" style="margin:0 0 10px"><span class="hint" style="margin:0;flex:1;min-width:260px">Audit what the tool suggested. Click a code to move it, rename, edit the characteristics, add or delete a segment. Index, band and shares recalculate as you go. When it looks right, open <b>Segment slides</b>.</span><button class="btn sm" id="addSeg" type="button">+ New segment</button></div>`;
+  h+=`<div class="tw"><table class="st"><thead><tr><th>#</th><th>Segment</th><th>Band</th><th class="n">Customers</th><th class="n">% cust</th><th class="n">Market</th><th class="n">% market</th><th class="n">Index</th><th>Personicx codes</th><th>Characteristics</th><th></th></tr></thead><tbody>`;
+  ord.forEach((s,i)=>{const st=stat(s.codes),b=bandOf(st.idx),fl=bandFlag(s);
+    h+=`<tr data-id="${s.id}"><td>${i+1}</td><td class="nmc"><textarea data-nm rows="2" style="font-weight:700">${esc(s.name)}</textarea>${s.prev!=null?`<div class="hint">earlier index ${Math.round(s.prev)}${fl?' <span class="flag">'+esc(fl)+'</span>':''}</div>`:''}</td>
+<td><span class="pill" style="background:${BANDS[b].color}">${BANDS[b].name}</span></td><td class="n">${fmt(st.c)}</td><td class="n">${pct(st.share)}</td><td class="n">${fmt(st.m)}</td><td class="n">${pct(st.mshare)}</td><td class="n ixb" style="color:${BANDS[b].color}">${Math.round(st.idx)}</td>
+<td class="chc"><div class="chips">${s.codes.slice().sort().map(c=>chipHTML(s,c)).join('')||'<span class="hint">No codes</span>'}</div></td>
+<td class="cc"><textarea data-ch rows="4">${esc(segLines(s).join('\n'))}</textarea>${s.lines?'<button class="btn sm" data-chr type="button" style="margin-top:5px">Reset to data</button>':''}</td>
+<td style="white-space:nowrap"><button class="btn sm" data-slide type="button">Slide ›</button> <button class="xbtn" data-del title="Delete this segment" type="button">✕</button></td></tr>`;});
+  h+=`<tr class="tot"><td></td><td>Total</td><td></td><td class="n">${fmt(all.c)}</td><td class="n">100%</td><td class="n">${fmt(all.m)}</td><td class="n">100%</td><td class="n">100</td><td colspan="3">${S.rows.length-unassigned().length} of ${S.rows.length} codes placed</td></tr></tbody></table></div>`;
+  const un=unassigned();
+  if(un.length)h+=`<div class="box warn" style="margin-top:12px"><b>Not in a segment (${un.length}):</b> <span class="chips" style="display:inline-flex;vertical-align:middle;margin-left:6px">${un.map(c=>chipHTML(null,c)).join('')}</span></div>`;
+  T.innerHTML=h;
+}
+function renderCodes(){
+  const T=$('tbl');
+  if(!S.rows.length){T.innerHTML='<div class="empty">Load a look-alike report first.</div>';return;}
+  const segOf={};S.segs.forEach(s=>s.codes.forEach(c=>segOf[c]=s));
+  const opts=sid=>`<option value="">— none —</option>${orderedSegs().map(x=>`<option value="${x.id}"${x.id===sid?' selected':''}>${esc(x.name)} (${Math.round(segIdx(x))})</option>`).join('')}<option value="__new">+ A new segment</option>`;
+  let h=`<div class="row2" style="margin:0 0 10px"><span class="hint" style="margin:0">Every Personicx code with its own numbers. Change the Segment dropdown to move a code. Amber rows sit oddly with their segment.</span></div><div class="tw"><table class="st" style="min-width:1000px"><thead><tr><th>Code</th><th>Personicx name</th><th class="n">Customers</th><th class="n">% cust</th><th class="n">Market</th><th class="n">% market</th><th class="n">Index</th><th class="n">Avg age</th><th>Kids</th><th>Married</th><th class="n">Avg income</th><th class="n">Avg net worth</th><th>Segment</th><th>Flag</th></tr></thead><tbody>`;
+  S.rows.forEach(r=>{const s=segOf[r.code],iss=s?fitIssues(s,r.code):[];
+    h+=`<tr${iss.length?' style="background:#fffaf0"':''}><td><b>${r.code}</b></td><td>${esc(r.name||'')}</td><td class="n">${fmt(r.cust||0)}</td><td class="n">${pct(S.tc?(r.cust||0)/S.tc:0)}</td><td class="n">${fmt(r.mkt||0)}</td><td class="n">${pct(S.tm?(r.mkt||0)/S.tm:0)}</td><td class="n ixb" style="color:${BANDS[bandOf(r.idx)].color}">${Math.round(r.idx)}</td><td class="n">${Math.round(r.avgAge||0)}</td><td>${esc(r.kids||'')}</td><td>${esc(r.mar||'')}</td><td class="n">$${fmt(r.avgInc||0)}</td><td class="n">$${fmt(r.avgNW||0)}</td><td><select data-mv="${r.code}"${S.locked?' disabled':''}>${opts(s&&s.id)}</select></td><td class="hint" style="margin:0">${esc(iss.join('; '))}</td></tr>`;});
+  T.innerHTML=h+'</tbody></table></div>';
+}
+$('tbl').addEventListener('change',e=>{
+  const t=e.target,tr=t.closest('tr'),s=tr&&tr.dataset.id?segById(tr.dataset.id):null;
+  if(t.matches('[data-nm]')&&s){s.name=t.value.replace(/\s*\n\s*/g,' ').trim()||'Unnamed';render();}
+  else if(t.matches('[data-ch]')&&s){const v=t.value.split('\n').map(x=>x.trim()).filter(Boolean);s.lines=v.length?v:null;render();}
+  else if(t.matches('[data-mv]')){if(S.locked)return;moveCode(t.dataset.mv,t.value);render();}
+});
+$('tbl').addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;
+  const tr=t.closest('tr'),s=tr&&tr.dataset.id?segById(tr.dataset.id):null;
+  if(t.id==='addSeg'){newSeg();return;}
+  if(t.matches('[data-del]')&&s){if(S.locked){msg('info','Codes are locked to the existing segmentation. Unlock them from the Segment slides page to delete a segment.');return;}delSeg(s);}
+  else if(t.matches('[data-slide]')&&s){S.sel=s.id;S.page='slides';render();}
+  else if(t.matches('[data-chr]')&&s){s.lines=null;render();}
+  else if(t.matches('.code')){if(S.locked){msg('info','Codes are locked to the existing segmentation. Unlock them first.');return;}openMove(t,t.dataset.c,t.dataset.s?segById(t.dataset.s):null);}
+});
+$('pgNav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.page=b.dataset.p;render();});
 function render(){
-  S.notes=[];renderList();renderMain();
+  S.notes=[];if(S.page==='slides'){renderList();renderMain();}else if(S.page==='code')renderCodes();else renderTable();
+  $('slidesWrap').hidden=S.page!=='slides';$('tbl').hidden=S.page==='slides';
+  $('pgNav').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.p===S.page));
   const un=unassigned(),dp=dupCodes();
   let m='';
   if(dp.length)m+='<div class="box err">Code'+(dp.length>1?'s':'')+' '+dp.slice(0,8).join(', ')+' appear'+(dp.length>1?'':'s')+' in more than one segment.</div>';
-  if(un.length)m+='<div class="box warn">'+un.length+' code'+(un.length>1?'s are':' is')+' not in any segment ('+un.slice(0,12).join(', ')+(un.length>12?'…':'')+'). Click a code on the left to place '+(un.length>1?'them':'it')+'.</div>';
+  if(un.length&&S.page!=='table')m+='<div class="box warn">'+un.length+' code'+(un.length>1?'s are':' is')+' not in any segment ('+un.slice(0,12).join(', ')+(un.length>12?'…':'')+'). Click a code to place '+(un.length>1?'them':'it')+'.</div>';
   if(S.drift)m+='<div class="box info">'+S.drift+'</div>';
   $('msg').innerHTML=m;
   $('modeSeg').querySelectorAll('.btn').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
@@ -3477,10 +3550,10 @@ function drawJpeg(src,w,h){const k=Math.min(1,1600/w),c=document.createElement('
 
 /* ------------------------------------------------------------------ top bar */
 $('modeSeg').addEventListener('click',e=>{const b=e.target.closest('.btn');if(!b)return;
-  if(b.dataset.m==='build'){S.mode='build';if(S.locked&&!confirm('Go back to building from this distribution? The locked segments stay until you press Re-suggest.')){return;}S.locked=false;render();}
+  if(b.dataset.m==='build'){(async()=>{if(S.locked&&!await ask('Go back to building from this distribution?','The existing segments stay as they are until you press Re-suggest.'))return;S.mode='build';S.locked=false;render();})();}
   else openImport();});
-$('reBtn').addEventListener('click',()=>{
-  if(S.segs.some(s=>s.photo||s.lines)&&!confirm('Re-suggest rebuilds the groups from the data. Your names, pictures and edits will be reset. Continue?'))return;
+$('reBtn').addEventListener('click',async()=>{
+  if(S.segs.length&&!await ask('Re-suggest the segments?','This rebuilds the groups from the data. Your names, pictures and edits will be reset.','Re-suggest'))return;
   suggest();S.drift=null;render();});
 $('minShare').addEventListener('change',e=>{S.minShare=Math.max(1,Math.min(25,+e.target.value||5));});
 $('yr').addEventListener('input',e=>{S.year=e.target.value.trim();renderMain();});
