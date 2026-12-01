@@ -223,8 +223,8 @@
       <section class="step" id="st1">
         <div class="shead"><span class="num">1</span><div class="grow"><h2>Upload your look-alike report</h2><p>The Acxiom Enhanced Look Alike Report (.pdf). The Personicx Lifestage Cluster table in it supplies the segment counts.</p></div></div>
         <div class="sbody">
-          <label class="drop" for="lalFile" id="lalDrop"><b id="lalTitle">Choose your look-alike report</b><span id="lalHint">Drag &amp; drop the PDF here, or <u>browse</u>.</span></label>
-          <input type="file" id="lalFile" accept=".pdf,.json" hidden>
+          <label class="drop" for="lalFile" id="lalDrop"><b id="lalTitle">Choose your look-alike report</b><span id="lalHint">Drag &amp; drop the PDF here (or a Personicx distribution .xlsx), or <u>browse</u>.</span></label>
+          <input type="file" id="lalFile" accept=".pdf,.json,.xlsx,.xlsm" hidden>
           <div class="chips" id="lalChips" hidden></div>
           <div class="namerow" id="nameRow" hidden><label class="lbl" for="anName">Name</label><input id="anName" type="text" maxlength="24" placeholder="e.g. Cold, North, Warm"><span class="note">Used for the workbook, chart labels and slide titles. Add another look-alike to compare, such as north and south.</span></div>
           <div id="lalMsg"></div>
@@ -3214,6 +3214,7 @@ renderStage();
   <button class="btn" id="reBtn" type="button">Re-suggest</button>
   <label class="fld" id="minFld" title="Groups smaller than this share of customers are folded into their closest neighbour">Smallest segment <input type="number" id="minShare" min="1" max="25" step="1" value="5">% of customers</label>
   <span class="sp"></span>
+  <span class="fld" title="What goes at the bottom of each card"><label><input type="checkbox" id="shChk" style="width:auto;height:auto"> Customer base / market area %</label> <label><input type="checkbox" id="ltvChk" style="width:auto;height:auto"> LTV</label> <input type="text" id="ltvLab" style="width:110px" placeholder="LTV label"></span>
   <label class="fld">Years <input type="text" id="yrPrev" style="width:64px" placeholder="earlier"> <input type="text" id="yr" style="width:64px" placeholder="this year"></label>
   <button class="btn" id="xlsBtn" type="button">Segments workbook (.xlsx)</button>
 </div>
@@ -3244,8 +3245,8 @@ const BANDS=[
 const bandOf=i=>{i=Math.round(i);return i>=150?0:i>=120?1:i>=80?2:i>=50?3:4;};
 
 /* ------------------------------------------------------------------ state */
-const S={client:'',rows:[],by:{},tc:0,tm:0,segs:[],mode:'build',minShare:5,sel:null,page:'table',sort:{seg:{k:'idx',d:-1},code:{k:'code',d:1}},view:'card',tab:'content',
-  year:String(new Date().getFullYear()),prevYear:'',style:{pos:'tr',size:100},locked:false,ref:null,drift:null,notes:[]};
+const S={client:'',rows:[],by:{},tc:0,tm:0,segs:[],mode:'build',minShare:5,sel:null,page:'table',log:null,orig:null,toast:null,undo:null,sort:{seg:{k:'idx',d:-1},code:{k:'code',d:1}},view:'card',tab:'content',
+  year:String(new Date().getFullYear()),prevYear:'',style:{pos:'tr',size:100},showShare:true,showLtv:false,ltvLabel:'11 Month LTV',locked:false,ref:null,drift:null,notes:[]};
 const segById=id=>S.segs.find(s=>s.id===id);
 const rowOf=c=>S.by[c];
 
@@ -3266,11 +3267,13 @@ const aff=r=>(Math.log(Math.max(15000,r.avgInc||0)/100000)/0.7+Math.log(Math.max
 const vecA=r=>[1.6*((r.kids&&r.kids!=='No Children')?1:0),r.mar==='Married'?1:r.mar==='Single'?0:.5,((r.avgAge||45)-45)/18,aff(r)*1.3];
 const side=i=>i>=120?0:i>=80?1:2;
 const d2v=(a,b)=>a.reduce((s,x,i)=>s+(x-b[i])*(x-b[i]),0);
+let lastLog=null;
 function autoGroups(minShare,d2max,ratioMax){
   d2max=d2max==null?1.2:d2max;ratioMax=ratioMax||1.2;minShare=(minShare||5)/100;
   const R=S.rows.filter(r=>(r.cust||0)>0||(r.mkt||0)>0);if(!R.length)return [];
-  const cells={};for(const r of R){const k=side(Math.round(r.idx))+'|'+stage(r);(cells[k]=cells[k]||{s:side(Math.round(r.idx)),mem:[]}).mem.push(r.code);}
-  let cl=Object.values(cells);
+  const SIDEN=['Receptive','Neutral','Resistant'],PN={Families:'Families',Couples:'Couples',Singles:'Singles',Seniors:'Seniors',Young:'Young Adults'};
+  const cells={};for(const r of R){const sd=side(Math.round(r.idx)),k=sd+'|'+stage(r);(cells[k]=cells[k]||{s:sd,lab:SIDEN[sd]+' '+PN[stage(r)],mem:[]}).mem.push(r.code);}
+  let cl=Object.values(cells);const LG={codes:R.length,minShare:Math.round(minShare*1000)/10,cells:cl.length,folded:[],merged:[],d2max,ratioMax};
   const upd=c=>{const st=stat(c.mem);c.share=st.share;c.idx=st.idx;const w=c.mem.map(cd=>{const r=S.by[cd];return (r.cust||0)+(r.mkt||0)*(S.tc/(S.tm||1));});const W=w.reduce((a,b)=>a+b,0)||1;
     c.v=[0,0,0,0];c.mem.forEach((cd,i)=>{const v=vecA(S.by[cd]);for(let k=0;k<4;k++)c.v[k]+=v[k]*w[i]/W;});};
   for(;;){
@@ -3280,7 +3283,7 @@ function autoGroups(minShare,d2max,ratioMax){
       const c=small.reduce((a,b)=>a.share<=b.share?a:b);
       let cands=cl.filter(o=>o!==c&&o.s===c.s);if(!cands.length)cands=cl.filter(o=>o!==c&&Math.abs(o.s-c.s)===1);if(!cands.length)cands=cl.filter(o=>o!==c);
       const t=cands.reduce((a,b)=>(d2v(a.v,c.v)+(a.s===c.s?0:1.5))<=(d2v(b.v,c.v)+(b.s===c.s?0:1.5))?a:b);
-      t.mem=t.mem.concat(c.mem);cl=cl.filter(x=>x!==c);continue;
+      LG.folded.push({a:c.lab,n:c.mem.length,share:c.share,b:t.lab,same:t.s===c.s});t.mem=t.mem.concat(c.mem);cl=cl.filter(x=>x!==c);continue;
     }
     let best=null;
     for(let i=0;i<cl.length;i++)for(let j=i+1;j<cl.length;j++){
@@ -3288,9 +3291,9 @@ function autoGroups(minShare,d2max,ratioMax){
       const d=d2v(a.v,b.v),r=Math.max(a.idx,b.idx)/Math.max(.001,Math.min(a.idx,b.idx));
       if(d<d2max&&r<ratioMax&&(!best||d<best.d))best={d,a,b};
     }
-    if(!best)break;best.a.mem=best.a.mem.concat(best.b.mem);cl=cl.filter(x=>x!==best.b);
+    if(!best)break;LG.merged.push({a:best.a.lab,b:best.b.lab,ia:Math.round(best.a.idx),ib:Math.round(best.b.idx)});best.a.mem=best.a.mem.concat(best.b.mem);cl=cl.filter(x=>x!==best.b);
   }
-  cl.forEach(upd);
+  cl.forEach(upd);LG.final=cl.length;lastLog=LG;
   const out=cl.sort((a,b)=>b.idx-a.idx).map(c=>c.mem.sort());
   // codes with no customers and no market still need a home: the nearest neighbour by index
   const none=S.rows.filter(r=>!((r.cust||0)>0||(r.mkt||0)>0)).map(r=>r.code);
@@ -3336,10 +3339,22 @@ function fitIssues(s,code){
   const gap=Math.abs(bandOf(r.idx)-bandOf(segIdx(s)));if(gap>=2)out.push('index '+Math.round(r.idx)+' is '+gap+' bands from the segment');
   return out;
 }
+function centroid(codes,skip){
+  const w=cd=>{const r=S.by[cd];return (r.cust||0)+(r.mkt||0)*(S.tc/(S.tm||1));};
+  const cs=codes.filter(c=>c!==skip&&S.by[c]);if(!cs.length)return null;
+  const W=cs.reduce((a,c)=>a+w(c),0)||1,v=[0,0,0,0];cs.forEach(c=>{const x=vecA(S.by[c]),k=w(c)/W;for(let i=0;i<4;i++)v[i]+=x[i]*k;});return v;
+}
+function fitScore(code,seg){const c=centroid(seg.codes,code),r=S.by[code];if(!c||!r)return 99;return d2v(vecA(r),c)+Math.abs(bandOf(r.idx)-bandOf(stat(seg.codes.filter(x=>x!==code)).idx))*.8;}
+// a better home for a code that sits oddly, or null when nothing fits clearly better
+function betterHome(code,from){
+  if(!from)return null;const cur=fitScore(code,from);let best=null;
+  for(const g of S.segs){if(g===from||!g.codes.length)continue;const sc=fitScore(code,g);if(!best||sc<best.sc)best={seg:g,sc};}
+  return best&&best.sc<cur*.85?{seg:best.seg,sc:best.sc,cur}:null;
+}
 function suggest(){
   const groups=autoGroups(S.minShare);
   const used=new Set();S.segs=groups.map((g,i)=>{const s={id:uid(),name:'',codes:g,photo:null,lines:null,prev:null};s.name=workingName(s,used);return s;});
-  S.sel=S.segs.length?S.segs[0].id:null;
+  S.sel=S.segs.length?S.segs[0].id:null;S.log=lastLog;S.orig={};S.segs.forEach(g=>g.codes.forEach(c=>S.orig[c]=g.id));
 }
 
 /* ------------------------------------------------------------------ slides */
@@ -3361,31 +3376,35 @@ function cardSVG(s){
   const sc=(S.style.size||100)/100,boxW=Math.round(760*sc+120);
   const inner=boxW-70,nameSz=Math.round(54*sc),idxSz=Math.round(34*sc),codeSz=Math.round(23*sc),lnSz=Math.round(28*sc);
   const nm=wrap(s.name||'Segment name',nameSz,'bold',false,inner),il=indexLabel(s),cl=wrap(codesLine(s),codeSz,'normal',true,inner),dl=segLines(s);
-  const h=28+nm.length*nameSz*1.18+14+idxSz*1.2+12+cl.length*codeSz*1.35+10+dl.length*lnSz*1.4+22;
+  const ltvLine=S.showLtv&&s.ltv?(S.ltvLabel?S.ltvLabel+': ':'')+s.ltv:'';
+  const st0=stat(s.codes),shareLine=S.showShare?st0.share*100>=0?(st0.share*100).toFixed(2)+'% Customer Base / '+(st0.mshare*100).toFixed(2)+'% Market Area':'':'';
+  const h=28+nm.length*nameSz*1.18+14+idxSz*1.2+(ltvLine?lnSz*1.35:0)+12+cl.length*codeSz*1.35+10+dl.length*lnSz*1.4+(shareLine?lnSz*1.1+16:0)+22;
   const m=60,pos=S.style.pos||'tr';
   const x=pos[1]==='r'?SW-m-boxW:m,y=pos[0]==='t'?m:SH-m-h-34;
   let t='',cy=y+28;const cx=x+boxW/2;
   nm.forEach(l=>{cy+=nameSz*1.0;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${nameSz}" font-weight="700" fill="#fff">${esc(l)}</text>`;cy+=nameSz*.18;});
   cy+=14+idxSz*.95;
   t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${idxSz}" font-weight="700" fill="#fff">${il.a?`<tspan>${esc(il.a)}</tspan><tspan fill="${GOLD}">${esc(il.b)}</tspan>`:esc(il.b)}</text>`;
-  cy+=idxSz*.25+12;
+  cy+=idxSz*.25;
+  if(ltvLine){cy+=lnSz*1.05;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${lnSz}" font-weight="700" fill="#fff">${esc(ltvLine)}</text>`;cy+=lnSz*.3;}
+  cy+=12;
   cl.forEach(l=>{cy+=codeSz*1.2;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${codeSz}" font-style="italic" fill="#fff">${esc(l)}</text>`;cy+=codeSz*.15;});
   cy+=10;
   dl.forEach(l=>{cy+=lnSz*1.1;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${lnSz}" fill="#fff">${esc(l)}</text>`;cy+=lnSz*.3;});
+  if(shareLine){cy+=16+lnSz*1.0;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${Math.round(lnSz*.92)}" font-weight="700" fill="${GOLD}">${esc(shareLine)}</text>`;}
   const bg=s.photo?`<image href="${s.photo}" x="0" y="0" width="${SW}" height="${SH}" preserveAspectRatio="xMidYMid slice"/>`
     :`<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#26427f"/><stop offset="1" stop-color="#152a58"/></linearGradient></defs><rect width="${SW}" height="${SH}" fill="url(#g)"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SW} ${SH}" font-family="Arial, Helvetica, sans-serif">${bg}
 <rect x="${x}" y="${y}" width="${boxW}" height="${h}" rx="4" fill="#1d2a44" fill-opacity=".9" stroke="#e9ecf3" stroke-width="5"/>${t}
-${logoSVG(46,SH-100)}<text x="${SW-52}" y="${SH-46}" text-anchor="end" font-size="17" fill="#fff" fill-opacity=".9">© Reflex Blu ${esc(S.year||'')}</text></svg>`;
+</svg>`;
 }
-function logoSVG(x,y){return `<g><rect x="${x}" y="${y}" width="86" height="54" fill="none" stroke="#fff" stroke-width="3"/><text x="${x+43}" y="${y+39}" text-anchor="middle" font-size="38" fill="#fff" font-family="Arial, Helvetica, sans-serif">blü</text></g>`;}
 function dividerSVG(b){
   const words=BANDS[b].name.toLowerCase().split(' '),last=words.pop(),pre=words.join(' ');
   let sz=170;const full=pre+' '+last;while(sz>70&&meas(full,sz,'normal')>SW-200)sz-=6;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SW} ${SH}" font-family="Arial, Helvetica, sans-serif"><defs><pattern id="p" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M0 60H60M60 0V60" stroke="#fff" stroke-opacity=".035" stroke-width="2"/></pattern></defs>
 <rect width="${SW}" height="${SH}" fill="#213669"/><rect width="${SW}" height="${SH}" fill="url(#p)"/>
 <text x="${SW/2}" y="${SH/2+sz*.34}" text-anchor="middle" font-size="${sz}" fill="#fff">${esc(pre)} <tspan fill="${GOLD}">${esc(last)}</tspan></text>
-${logoSVG(SW-150,SH-100)}<text x="${SW-52}" y="${SH-30}" text-anchor="end" font-size="16" fill="#fff" fill-opacity=".85">© Reflex Blu ${esc(S.year||'')}</text></svg>`;
+</svg>`;
 }
 function orderedSegs(){return S.segs.slice().sort((a,b)=>segIdx(b)-segIdx(a));}
 window.__segPlan=function(pre){
@@ -3446,6 +3465,7 @@ function renderMain(){
 <label class="f">Personicx codes in this segment (${s.codes.length}) ${S.locked?'<span class="flag">locked</span> <button class="btn sm" id="unlock" type="button">Unlock…</button>':''}</label>
 <div class="chips" id="codeChips">${s.codes.slice().sort().map(c=>{const iss=fitIssues(s,c),r=S.by[c];return `<button class="code${iss.length?' bad':''}${S.locked?' lock':''}" ${S.locked?'':'draggable="true" '}data-c="${c}" type="button" title="${esc((r?r.name+' · index '+Math.round(r.idx):'')+(iss.length?' · worth a look: '+iss.join('; '):''))}">${c}<small>${r?Math.round(r.idx):''}</small></button>`;}).join('')||'<span class="hint">No codes yet.</span>'}</div>
 <div class="hint">${S.locked?'Codes are locked to the existing segmentation.':'Click a code to move it to another segment. Amber ones sit oddly with the rest of the segment.'}</div>
+${S.showLtv?`<label class="f">${esc(S.ltvLabel||'LTV')}</label><input type="text" id="ltvIn" value="${esc(s.ltv||'')}" placeholder="$0.00" style="width:140px">`:''}
 <label class="f">Card details <span style="text-transform:none;font-weight:500">(filled from the data — edit freely)</span></label>
 <textarea id="lines" rows="5">${esc(segLines(s).join('\n'))}</textarea>
 <div class="row2">${s.lines?'<button class="btn sm" id="linesReset" type="button">Reset to the data</button>':''}<span class="hint" style="margin:0">Index and codes lines are added automatically.</span></div>
@@ -3464,6 +3484,7 @@ function wireMain(s){
   const pd=$('photoDel');if(pd)pd.onclick=()=>{s.photo=null;render();};
   M.querySelectorAll('#codeChips .code').forEach(b=>b.onclick=()=>openMove(b,b.dataset.c,s));
   const ul=$('unlock');if(ul)ul.onclick=unlockAsk;
+  const li=$('ltvIn');if(li)li.oninput=()=>{s.ltv=li.value.trim()||null;$('stage').innerHTML=cardSVG(s);S.view='card';};
   const ln=$('lines');if(ln)ln.oninput=()=>{s.lines=ln.value.split('\n').map(x=>x.trim()).filter(Boolean);$('stage').innerHTML=cardSVG(s);S.view='card';};
   const lr=$('linesReset');if(lr)lr.onclick=()=>{s.lines=null;render();};
   const mb=$('mergeBtn');if(mb)mb.onclick=()=>{const t=segById($('mergeSel').value);if(!t)return;t.codes=t.codes.concat(s.codes).sort();S.segs=S.segs.filter(x=>x!==s);S.sel=t.id;render();};
@@ -3474,14 +3495,15 @@ function openMove(btn,code,from){
   const iss=from?fitIssues(from,code):[],fd=from?describe(from.codes):null,$$=n=>n?'$'+fmt(n):'—';
   const hl=r?`<div class="hl"><b>Index</b><span><b style="color:${BANDS[bandOf(r.idx)].color}">${Math.round(r.idx)}</b> · ${BANDS[bandOf(r.idx)].name}</span>
 <b>Customers</b><span>${fmt(r.cust||0)} (${pct(S.tc?(r.cust||0)/S.tc:0)})</span><b>Market</b><span>${fmt(r.mkt||0)} (${pct(S.tm?(r.mkt||0)/S.tm:0)})</span>
-<b>Age</b><span>${esc(r.age||'')} · avg ${Math.round(r.avgAge||0)}${fd?` <i style="color:var(--mut)">(segment ${Math.round(fd.avgAge)})</i>`:''}</span>
+<b>Age</b><span>${esc(r.age||'')} · avg ${Math.round(r.avgAge||0)}${fd?` <i style="color:var(--mut)">(segment avg ${Math.round(fd.avgAge)})</i>`:''}</span>
 <b>Household</b><span>${esc(r.mar||'—')} · ${esc(r.kids||'—')} · ${esc(r.own||'—')}</span>
-<b>Income</b><span>${esc(r.inc||'')} · avg ${$$(r.avgInc)}${fd?` <i style="color:var(--mut)">(segment ${$$(fd.inc)})</i>`:''}</span>
-<b>Net worth</b><span>${esc(r.nwr||'')} · avg ${$$(r.avgNW)}${fd?` <i style="color:var(--mut)">(segment ${$$(fd.nw)})</i>`:''}</span>
+<b>Income</b><span>${esc(r.inc||'')} · avg ${$$(r.avgInc)}${fd?` <i style="color:var(--mut)">(segment median ${$$(fd.inc)})</i>`:''}</span>
+<b>Net worth</b><span>${esc(r.nwr||'')} · avg ${$$(r.avgNW)}${fd?` <i style="color:var(--mut)">(segment median ${$$(fd.nw)})</i>`:''}</span>
 ${from?`<b>Segment</b><span>${esc(from.name)}</span>`:''}</div>`:'';
-  p.innerHTML=`<h4>Code ${code}${r?' · '+esc(r.name):''}</h4>${hl}${iss.length?`<p style="color:var(--warn)"><b>Worth a look:</b> ${esc(iss.join('; '))}</p>`:''}${S.locked?'<p>Codes are locked to the existing segmentation.</p><div class="row2"><button class="btn sm" id="mvX" type="button">Close</button></div>':`<select id="mvSel"><option value="">Move to…</option>${S.segs.filter(x=>x!==from).map(x=>`<option value="${x.id}">${esc(x.name)} (${Math.round(segIdx(x))})</option>`).join('')}${from?'<option value="__none">No segment</option>':''}<option value="__new">A new segment</option></select><div class="row2"><button class="btn sm" id="mvX" type="button">Close</button><button class="btn sm primary" id="mvGo" type="button">Move</button></div>`}`;
+  p.innerHTML=`<h4>Code ${code}${r?' · '+esc(r.name):''}</h4>${hl}${iss.length?`<p style="color:var(--warn)"><b>Worth a look:</b> ${esc(iss.join('; '))}${(()=>{const bh=betterHome(code,from);return bh?`<br><b>Suggested:</b> ${esc(bh.seg.name)} (index ${Math.round(segIdx(bh.seg))}) <button class="btn sm" id="mvSug" data-to="${bh.seg.id}" type="button" style="margin-top:4px">Move there</button>`:'<br>No other segment fits clearly better — consider a new one.';})()}</p>`:''}${S.locked?'<p>Codes are locked to the existing segmentation.</p><div class="row2"><button class="btn sm" id="mvX" type="button">Close</button></div>':`<select id="mvSel"><option value="">Move to…</option>${S.segs.filter(x=>x!==from).map(x=>`<option value="${x.id}">${esc(x.name)} (${Math.round(segIdx(x))})</option>`).join('')}${from?'<option value="__none">No segment</option>':''}<option value="__new">A new segment</option></select><div class="row2"><button class="btn sm" id="mvX" type="button">Close</button><button class="btn sm primary" id="mvGo" type="button">Move</button></div>`}`;
   p.hidden=false;p.style.width='330px';p.style.left=Math.min(innerWidth-345,Math.max(8,rect.left))+'px';p.style.top=Math.max(8,Math.min(innerHeight-p.offsetHeight-8,rect.bottom+6))+'px';
   $('mvX').onclick=()=>p.hidden=true;
+  const sg=$('mvSug');if(sg&&!S.locked)sg.onclick=()=>{moveCode(code,sg.dataset.to);p.hidden=true;render();};
   const go=$('mvGo');if(go)go.onclick=()=>{const v=$('mvSel').value;if(!v)return;moveCode(code,v==='__none'?'':v);p.hidden=true;render();};
 }
 document.addEventListener('mousedown',e=>{const p=$('pop');if(!p.hidden&&!p.contains(e.target)&&!e.target.closest('.code'))p.hidden=true;});
@@ -3489,7 +3511,36 @@ async function unlockAsk(){if(await ask('Unlock the codes?','Moving codes change
 async function delSeg(s){
   if(s.codes.length&&!await ask('Delete “'+s.name+'”?','Its '+s.codes.length+' code'+(s.codes.length>1?'s':'')+' will be left without a segment so you can place them elsewhere.','Delete'))return;
   S.segs=S.segs.filter(x=>x!==s);if(S.sel===s.id)S.sel=S.segs[0]?S.segs[0].id:null;render();}
-function newSeg(){const s={id:uid(),name:'New segment',codes:[],photo:null,lines:null,prev:null};S.segs.push(s);S.sel=s.id;render();return s;}
+function splitVec(r){return vecA(r).concat([Math.log(Math.max(5,r.idx)/100)*1.2]);}
+function twoMeans(codes){
+  const w=c=>{const r=S.by[c];return (r.cust||0)+(r.mkt||0)*(S.tc/(S.tm||1))+1;};
+  const V=Object.fromEntries(codes.map(c=>[c,splitVec(S.by[c])]));
+  const cen=cs=>{const W=cs.reduce((a,c)=>a+w(c),0),v=[0,0,0,0,0];cs.forEach(c=>V[c].forEach((x,i)=>v[i]+=x*w(c)/W));return v;};
+  const d=(a,b)=>a.reduce((t,x,i)=>t+(x-b[i])*(x-b[i]),0);
+  const m=cen(codes);let a=codes.reduce((p,c)=>d(V[c],m)>d(V[p],m)?c:p);let b=codes.reduce((p,c)=>d(V[c],V[a])>d(V[p],V[a])?c:p);
+  let ca=V[a],cb=V[b],A=[],B=[];
+  for(let it=0;it<12;it++){A=[];B=[];codes.forEach(c=>(d(V[c],ca)<=d(V[c],cb)?A:B).push(c));if(!A.length||!B.length)break;ca=cen(A);cb=cen(B);}
+  const ss=cs=>{const c=cen(cs);return cs.reduce((t,x)=>t+w(x)*d(V[x],c),0);};
+  return {A,B,gain:ss(codes)-(A.length&&B.length?ss(A)+ss(B):ss(codes))};
+}
+function newSeg(){
+  if(S.locked){msg('info','Codes are locked to the existing segmentation. Unlock them to add a segment.');return null;}
+  const before=S.segs.map(g=>({id:g.id,codes:g.codes.slice()})),used=new Set(S.segs.map(g=>g.name));
+  const mk=codes=>{const g={id:uid(),name:'',codes:codes.slice().sort(),photo:null,lines:null,prev:null};g.name=workingName(g,used);S.segs.push(g);S.sel=g.id;return g;};
+  let note='',g;
+  const un=unassigned();
+  if(un.length){g=mk(un);note=`Started “${esc(g.name)}” from the ${un.length} code${un.length>1?'s':''} that weren’t in a segment.`;}
+  else{
+    let best=null;
+    for(const p of S.segs){if(p.codes.length<3)continue;const t=twoMeans(p.codes);if(!t.A.length||!t.B.length)continue;if(!best||t.gain>best.gain)best={p,t};}
+    if(best){const small=best.t.A.length<=best.t.B.length?best.t.A:best.t.B,pn=best.p.name;
+      best.p.codes=best.p.codes.filter(c=>!small.includes(c));g=mk(small);
+      note=`Added “${esc(g.name)}” (${small.length} code${small.length>1?'s':''}, index ${Math.round(segIdx(g))}) by splitting the most mixed segment, “${esc(pn)}”, which is now index ${Math.round(segIdx(best.p))}.`;}
+    else{g=mk([]);note='Added an empty segment. There wasn’t a segment mixed enough to split.';}
+  }
+  S.undo=before;S.toast=note;render();return g;
+}
+function undoNew(){if(!S.undo)return;const keep=new Set(S.undo.map(x=>x.id));S.segs=S.segs.filter(g=>keep.has(g.id));S.undo.forEach(x=>{const g=segById(x.id);if(g)g.codes=x.codes;});S.undo=null;S.sel=S.segs[0]?S.segs[0].id:null;render();}
 function moveCode(code,to){
   for(const s of S.segs)s.codes=s.codes.filter(c=>c!==code);
   if(to==='__new'){const n={id:uid(),name:'New segment',codes:[code],photo:null,lines:null,prev:null};S.segs.push(n);S.sel=n.id;}
@@ -3497,6 +3548,23 @@ function moveCode(code,to){
 }
 const pct=x=>(x*100).toFixed(1)+'%';
 function chipHTML(s,c){const r=S.by[c],iss=s?fitIssues(s,c):[];return `<button class="code${iss.length?' bad':''}${S.locked?' lock':''}" ${S.locked?'':'draggable="true" '}data-c="${c}" ${s?`data-s="${s.id}"`:''} type="button" title="${esc((r?r.name+' · index '+Math.round(r.idx):'')+(iss.length?' · worth a look: '+iss.join('; '):''))}">${c}<small>${r?Math.round(r.idx):''}</small></button>`;}
+function flaggedList(){const out=[];for(const g of S.segs)for(const c of g.codes){const iss=fitIssues(g,c);if(iss.length)out.push({code:c,seg:g,iss,bh:betterHome(c,g)});}return out;}
+function summaryHTML(){
+  const L=S.log,sh=Math.round(S.tc?100:0),n=S.segs.length,fl=flaggedList();
+  const moved=S.orig?S.rows.filter(r=>{const g=S.segs.find(x=>x.codes.includes(r.code));return g?S.orig[r.code]!==g.id:false;}).length:0;
+  let h='<details class="panel" open style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:800;color:var(--navy);font-size:14px">How these segments were built'+(fl.length?` <span class="flag">${fl.length} code${fl.length>1?'s':''} worth a look</span>`:'')+'</summary><div style="font-size:13px;line-height:1.55;margin-top:10px">';
+  if(S.mode==='existing'&&S.locked)h+=`<p style="margin:0 0 8px"><b>Existing segmentation.</b> Nothing was regrouped. Your ${n} segments, their codes, names and descriptions were carried over, and only the index, band and shares were recalculated from this distribution.</p>`;
+  else if(L){
+    h+=`<ol style="margin:0 0 8px;padding-left:20px"><li><b>Sorted each of the ${L.codes} codes by receptivity and life stage.</b> Receptive (index 120+), neutral (80–119) or resistant (under 80), then families with kids, seniors (avg age 60+), young adults (under 36), married couples or singles. That gave ${L.cells} starting groups.</li>
+<li><b>Folded in groups too small to stand alone</b> (under ${L.minShare}% of customers), joining the closest group on the same side by kids, marital status, age, income and net worth.${L.folded.length?'<ul style="margin:4px 0 0;padding-left:18px">'+L.folded.map(f=>`<li>${esc(f.a)} (${f.n} code${f.n>1?'s':''}, ${(f.share*100).toFixed(1)}% of customers) → ${esc(f.b)}${f.same?'':' <i>(no group on its side was close, so it crossed over)</i>'}</li>`).join('')+'</ul>':' None needed.'}</li>
+<li><b>Merged near-identical neighbours</b> on the same side whose profiles are alike and whose indexes are within 20% of each other.${L.merged.length?'<ul style="margin:4px 0 0;padding-left:18px">'+L.merged.map(m=>`<li>${esc(m.a)} (${m.ia}) + ${esc(m.b)} (${m.ib})</li>`).join('')+'</ul>':' None needed.'}</li>
+<li><b>Result: ${L.final} segment${L.final>1?'s':''}.</b> Each segment’s index is its customer share divided by its market share, rounded, and the band comes from that rounded index.${moved?` You’ve since moved ${moved} code${moved>1?'s':''} away from the suggestion.`:''}</li></ol>`;
+  }else h+='<p style="margin:0 0 8px">These segments were loaded from a saved project, so the original reasoning isn’t available. The flags below still apply.</p>';
+  h+=`<div class="hint" style="margin:0 0 8px">A code is flagged when its average income is more than 2.5× away from its segment’s (under age 60), its net worth is more than 4× away (age 60+), or its own index sits two or more bands from the segment’s. The suggestion is the other segment whose profile and index fit it best, shown only when it fits clearly better than where it is now.</div>`;
+  if(fl.length)h+=`<table class="tbl"><tr><th>Code</th><th>Now in</th><th>Why it’s flagged</th><th>Suggested</th><th></th></tr>${fl.map(f=>{const r=S.by[f.code];return `<tr><td><button class="code" data-c="${f.code}" data-s="${f.seg.id}" type="button"><b>${f.code}</b><small>${Math.round(r.idx)}</small></button> ${esc(r.name||'')}</td><td>${esc(f.seg.name)}</td><td>${esc(f.iss.join('; '))}</td><td>${f.bh?esc(f.bh.seg.name)+' <span class="hint">(index '+Math.round(segIdx(f.bh.seg))+')</span>':'<span class="hint">No clearly better fit. Keep, or start a new segment.</span>'}</td><td>${f.bh&&!S.locked?`<button class="btn sm" data-sugc="${f.code}" data-sugt="${f.bh.seg.id}" type="button">Move</button>`:''}</td></tr>`;}).join('')}</table>`;
+  else h+='<div class="box ok" style="margin:0">No codes are flagged. Every code sits comfortably with its segment.</div>';
+  return h+'</div></details>';
+}
 function renderTable(){
   const T=$('tbl');
   if(!S.rows.length){T.innerHTML='<div class="empty">Load a look-alike report first.</div>';return;}
@@ -3504,15 +3572,15 @@ function renderTable(){
   const val={name:s=>s.name.toLowerCase(),idx:s=>segIdx(s),band:s=>segIdx(s),cust:s=>stat(s.codes).c,share:s=>stat(s.codes).c,mkt:s=>stat(s.codes).m,mshare:s=>stat(s.codes).m,nc:s=>s.codes.length};
   const ord=S.segs.slice().sort((a,b)=>{const x=val[so.k](a),y=val[so.k](b);return (x<y?-1:x>y?1:0)*so.d;});
   const th=(k,l,c)=>`<th${c?` class="${c}"`:''} data-k="${k}" title="Sort">${l}${so.k===k?(so.d>0?' ▲':' ▼'):''}</th>`;
-  let h=`<div class="row2" style="margin:0 0 10px"><span class="hint" style="margin:0;flex:1;min-width:260px">Audit what the tool suggested. Click a code to move it, rename, edit the characteristics, add or delete a segment. Index, band and shares recalculate as you go. When it looks right, open <b>Segment slides</b>.</span><button class="btn sm" id="addSeg" type="button">+ New segment</button></div>`;
-  h+=`<div class="tw"><table class="st"><thead><tr><th>#</th>${th('name','Segment')}${th('band','Band')}${th('cust','Customers','n')}${th('share','% cust','n')}${th('mkt','Market','n')}${th('mshare','% market','n')}${th('idx','Index','n')}${th('nc','Personicx codes')}<th>Characteristics</th><th></th></tr></thead><tbody>`;
+  let h=summaryHTML()+`<div class="row2" style="margin:0 0 10px"><span class="hint" style="margin:0;flex:1;min-width:260px">Audit what the tool suggested. Click a code to move it, rename, edit the characteristics, add or delete a segment. Index, band and shares recalculate as you go. When it looks right, open <b>Segment slides</b>.</span><button class="btn sm" id="addSeg" type="button">+ New segment</button></div>`;
+  h+=`<div class="tw"><table class="st"><thead><tr><th>#</th>${th('name','Segment')}${th('band','Band')}${th('cust','Customers','n')}${th('share','% cust','n')}${th('mkt','Market','n')}${th('mshare','% market','n')}${th('idx','Index','n')}${th('nc','Personicx codes')}<th>Characteristics</th>${S.showLtv?'<th>LTV</th>':''}<th></th></tr></thead><tbody>`;
   ord.forEach((s,i)=>{const st=stat(s.codes),b=bandOf(st.idx),fl=bandFlag(s);
     h+=`<tr data-id="${s.id}" data-drop="${s.id}"><td>${i+1}</td><td class="nmc"><textarea data-nm rows="2" style="font-weight:700">${esc(s.name)}</textarea>${s.prev!=null?`<div class="hint">earlier index ${Math.round(s.prev)}${fl?' <span class="flag">'+esc(fl)+'</span>':''}</div>`:''}</td>
 <td><span class="pill" style="background:${BANDS[b].color}">${BANDS[b].name}</span></td><td class="n">${fmt(st.c)}</td><td class="n">${pct(st.share)}</td><td class="n">${fmt(st.m)}</td><td class="n">${pct(st.mshare)}</td><td class="n ixb" style="color:${BANDS[b].color}">${Math.round(st.idx)}</td>
 <td class="chc"><div class="chips">${s.codes.slice().sort().map(c=>chipHTML(s,c)).join('')||'<span class="hint">No codes</span>'}</div></td>
 <td class="cc"><textarea data-ch rows="4">${esc(segLines(s).join('\n'))}</textarea>${s.lines?'<button class="btn sm" data-chr type="button" style="margin-top:5px">Reset to data</button>':''}</td>
-<td style="white-space:nowrap"><button class="btn sm" data-slide type="button">Slide ›</button> <button class="xbtn" data-del title="Delete this segment" type="button">✕</button></td></tr>`;});
-  h+=`<tr class="tot"><td></td><td>Total</td><td></td><td class="n">${fmt(all.c)}</td><td class="n">100%</td><td class="n">${fmt(all.m)}</td><td class="n">100%</td><td class="n">100</td><td colspan="3">${S.rows.length-unassigned().length} of ${S.rows.length} codes placed</td></tr></tbody></table></div>`;
+${S.showLtv?`<td><input type="text" data-ltv value="${esc(s.ltv||'')}" placeholder="$0.00" style="width:90px"></td>`:''}<td style="white-space:nowrap"><button class="btn sm" data-slide type="button">Slide ›</button> <button class="xbtn" data-del title="Delete this segment" type="button">✕</button></td></tr>`;});
+  h+=`<tr class="tot"><td></td><td>Total</td><td></td><td class="n">${fmt(all.c)}</td><td class="n">100%</td><td class="n">${fmt(all.m)}</td><td class="n">100%</td><td class="n">100</td><td colspan="${S.showLtv?4:3}">${S.rows.length-unassigned().length} of ${S.rows.length} codes placed</td></tr></tbody></table></div>`;
   const un=unassigned();
   h+=`<div class="dz" data-drop="__new">Drag a code here to start a new segment${S.locked?' (codes are locked)':''}</div>`;
   if(un.length)h+=`<div class="box warn" data-drop="" style="margin-top:12px"><b>Not in a segment (${un.length}):</b> <span class="chips" style="display:inline-flex;vertical-align:middle;margin-left:6px">${un.map(c=>chipHTML(null,c)).join('')}</span></div>`;
@@ -3528,13 +3596,19 @@ function renderCodes(){
   const rows=S.rows.slice().sort((a,b)=>{const x=cv[co.k](a),y=cv[co.k](b);return (x<y?-1:x>y?1:0)*co.d||a.code.localeCompare(b.code);});
   const th=(k,l,c)=>`<th${c?` class="${c}"`:''} data-k="${k}" title="Sort">${l}${co.k===k?(co.d>0?' ▲':' ▼'):''}</th>`;
   let h=`<div class="row2" style="margin:0 0 10px"><span class="hint" style="margin:0">Every Personicx code with its own numbers. Click a column to sort, click a code for its highlights, or change the Segment dropdown to move it. Amber rows sit oddly with their segment.</span></div><div class="tw"><table class="st" style="min-width:1000px"><thead><tr>${th('code','Code')}${th('name','Personicx name')}${th('cust','Customers','n')}${th('share','% cust','n')}${th('mkt','Market','n')}${th('mshare','% market','n')}${th('idx','Index','n')}${th('age','Avg age','n')}${th('kids','Kids')}${th('mar','Married')}${th('inc','Avg income','n')}${th('nw','Avg net worth','n')}${th('seg','Segment')}<th>Flag</th></tr></thead><tbody>`;
-  rows.forEach(r=>{const s=segOf[r.code],iss=s?fitIssues(s,r.code):[];
-    h+=`<tr${iss.length?' style="background:#fffaf0"':''}><td><button class="code" data-c="${r.code}" ${s?`data-s="${s.id}"`:''} type="button"><b>${r.code}</b></button></td><td>${esc(r.name||'')}</td><td class="n">${fmt(r.cust||0)}</td><td class="n">${pct(S.tc?(r.cust||0)/S.tc:0)}</td><td class="n">${fmt(r.mkt||0)}</td><td class="n">${pct(S.tm?(r.mkt||0)/S.tm:0)}</td><td class="n ixb" style="color:${BANDS[bandOf(r.idx)].color}">${Math.round(r.idx)}</td><td class="n">${Math.round(r.avgAge||0)}</td><td>${esc(r.kids||'')}</td><td>${esc(r.mar||'')}</td><td class="n">$${fmt(r.avgInc||0)}</td><td class="n">$${fmt(r.avgNW||0)}</td><td><select data-mv="${r.code}"${S.locked?' disabled':''}>${opts(s&&s.id)}</select></td><td class="hint" style="margin:0">${esc(iss.join('; '))}</td></tr>`;});
+  const RNG=['150+','120–149','80–119','50–79','under 50'];let prevB=-1;
+  const legend=`<div class="row2" style="margin:0 0 10px">${BANDS.map((b,i)=>`<span class="pill" style="background:${b.color}">${b.name} · ${RNG[i]}</span>`).join('')}</div>`;
+  h=h.replace('</span></div><div class="tw">','</span></div>'+legend+'<div class="tw">');
+  rows.forEach(r=>{const s=segOf[r.code],iss=s?fitIssues(s,r.code):[],bi=bandOf(r.idx),bc=BANDS[bi].color;
+    if(co.k==='idx'&&bi!==prevB){const n=rows.filter(x=>bandOf(x.idx)===bi).length;h+=`<tr><td colspan="14" style="background:${bc};color:#fff;font-weight:800;padding:7px 10px">${BANDS[bi].name} · index ${RNG[bi]} · ${n} code${n>1?'s':''}</td></tr>`;}
+    prevB=bi;
+    h+=`<tr style="background:${iss.length?'#fffaf0':bc+'14'};box-shadow:inset 6px 0 0 ${bc}"><td><button class="code" data-c="${r.code}" ${s?`data-s="${s.id}"`:''} type="button"><b>${r.code}</b></button></td><td>${esc(r.name||'')}</td><td class="n">${fmt(r.cust||0)}</td><td class="n">${pct(S.tc?(r.cust||0)/S.tc:0)}</td><td class="n">${fmt(r.mkt||0)}</td><td class="n">${pct(S.tm?(r.mkt||0)/S.tm:0)}</td><td class="n ixb" style="color:${BANDS[bandOf(r.idx)].color}">${Math.round(r.idx)}</td><td class="n">${Math.round(r.avgAge||0)}</td><td>${esc(r.kids||'')}</td><td>${esc(r.mar||'')}</td><td class="n">$${fmt(r.avgInc||0)}</td><td class="n">$${fmt(r.avgNW||0)}</td><td><select data-mv="${r.code}"${S.locked?' disabled':''}>${opts(s&&s.id)}</select></td><td class="hint" style="margin:0">${esc(iss.join('; '))}${iss.length?(()=>{const bh=betterHome(r.code,s);return bh?` → <b>${esc(bh.seg.name)}</b>`:'';})():''}</td></tr>`;});
   T.innerHTML=h+'</tbody></table></div>';
 }
 $('tbl').addEventListener('change',e=>{
   const t=e.target,tr=t.closest('tr'),s=tr&&tr.dataset.id?segById(tr.dataset.id):null;
   if(t.matches('[data-nm]')&&s){s.name=t.value.replace(/\s*\n\s*/g,' ').trim()||'Unnamed';render();}
+  else if(t.matches('[data-ltv]')&&s){s.ltv=t.value.trim()||null;render();}
   else if(t.matches('[data-ch]')&&s){const v=t.value.split('\n').map(x=>x.trim()).filter(Boolean);s.lines=v.length?v:null;render();}
   else if(t.matches('[data-mv]')){if(S.locked)return;moveCode(t.dataset.mv,t.value);render();}
 });
@@ -3543,6 +3617,7 @@ $('tbl').addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   const tr=t.closest('tr'),s=tr&&tr.dataset.id?segById(tr.dataset.id):null;
   if(t.id==='addSeg'){newSeg();return;}
+  if(t.dataset.sugc){moveCode(t.dataset.sugc,t.dataset.sugt);render();return;}
   if(t.matches('[data-del]')&&s){if(S.locked){msg('info','Codes are locked to the existing segmentation. Unlock them from the Segment slides page to delete a segment.');return;}delSeg(s);}
   else if(t.matches('[data-slide]')&&s){S.sel=s.id;S.page='slides';render();}
   else if(t.matches('[data-chr]')&&s){s.lines=null;render();}
@@ -3553,6 +3628,7 @@ document.addEventListener('dragstart',e=>{const c=e.target.closest&&e.target.clo
 document.addEventListener('dragend',e=>{dragCode=null;document.querySelectorAll('.drag,.dropt').forEach(x=>x.classList.remove('drag','dropt'));});
 document.addEventListener('dragover',e=>{const t=e.target.closest&&e.target.closest('[data-drop]');document.querySelectorAll('.dropt').forEach(x=>{if(x!==t)x.classList.remove('dropt');});if(!dragCode||!t)return;e.preventDefault();e.dataTransfer.dropEffect='move';t.classList.add('dropt');});
 document.addEventListener('drop',e=>{const t=e.target.closest&&e.target.closest('[data-drop]');if(!dragCode||!t)return;e.preventDefault();const c=dragCode;dragCode=null;moveCode(c,t.dataset.drop);if(t.dataset.drop==='__new')S.sel=S.segs[S.segs.length-1].id;render();});
+$('msg').addEventListener('click',e=>{if(e.target.id==='undoNew')undoNew();});
 $('pgNav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.page=b.dataset.p;render();});
 function render(){
   S.notes=[];if(S.page==='slides'){renderList();renderMain();}else if(S.page==='code')renderCodes();else renderTable();
@@ -3562,11 +3638,12 @@ function render(){
   let m='';
   if(dp.length)m+='<div class="box err">Code'+(dp.length>1?'s':'')+' '+dp.slice(0,8).join(', ')+' appear'+(dp.length>1?'':'s')+' in more than one segment.</div>';
   if(un.length&&S.page!=='table')m+='<div class="box warn">'+un.length+' code'+(un.length>1?'s are':' is')+' not in any segment ('+un.slice(0,12).join(', ')+(un.length>12?'…':'')+'). Click a code to place '+(un.length>1?'them':'it')+'.</div>';
+  if(S.toast){m+='<div class="box ok">'+S.toast+(S.undo?' <button class="btn sm" id="undoNew" type="button" style="margin-left:8px">Undo</button>':'')+'</div>';S.toast=null;}
   if(S.drift)m+='<div class="box info">'+S.drift+'</div>';
   $('msg').innerHTML=m;
   $('modeSeg').querySelectorAll('.btn').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
   $('reBtn').hidden=S.mode==='existing'&&S.locked;$('minFld').hidden=$('reBtn').hidden;
-  $('yr').value=S.year;$('yrPrev').value=S.prevYear;
+  $('yr').value=S.year;$('yrPrev').value=S.prevYear;$('shChk').checked=S.showShare;$('ltvChk').checked=S.showLtv;$('ltvLab').value=S.ltvLabel;$('ltvLab').hidden=!S.showLtv;
   try{parent.touch&&parent.touch();}catch(e){}
 }
 async function shrinkPhoto(file){
@@ -3584,6 +3661,9 @@ $('reBtn').addEventListener('click',async()=>{
   suggest();S.drift=null;render();});
 $('minShare').addEventListener('change',e=>{S.minShare=Math.max(1,Math.min(25,+e.target.value||5));});
 $('yr').addEventListener('input',e=>{S.year=e.target.value.trim();renderMain();});
+$('shChk').addEventListener('change',e=>{S.showShare=e.target.checked;render();});
+$('ltvChk').addEventListener('change',e=>{S.showLtv=e.target.checked;render();});
+$('ltvLab').addEventListener('input',e=>{S.ltvLabel=e.target.value;if(S.page==='slides')renderMain();});
 $('yrPrev').addEventListener('input',e=>{S.prevYear=e.target.value.trim();renderMain();});
 $('xlsBtn').addEventListener('click',()=>{try{const u=window.__segWorkbook();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=(S.client?S.client.replace(/[^\w]+/g,'_')+'_':'')+'Segments.xlsx';document.body.appendChild(a);a.click();a.remove();}catch(e){msg('err',esc(e.message||e));}});
 
@@ -3628,13 +3708,13 @@ window.__segWorkbook=function(){
   const cmCust=`'Code Map'!$E$${F}:$E$${L}`,cmMkt=`'Code Map'!$F$${F}:$F$${L}`,cmSeg=`'Code Map'!$C$${F}:$C$${L}`;
   const H=a=>a.map(v=>({v,s:1}));
   const sum=[[{v:(S.client?S.client+' – ':'')+'Personicx segments',s:8}],[{v:'Customer and market counts come from the Code Map sheet. Change a code’s Segment # there (yellow cells) and everything here recalculates. Bands: 150+ extremely receptive, 120–149 receptive, 80–119 neutral, 50–79 resistant, under 50 extremely resistant.'}],[],
-    H(['#','Segment','Band','Index','% of customers','% of market','Customers','Market','# codes','Personicx NS codes','Earlier index','Earlier year','Card details'])];
+    H(['#','Segment','Band','Index','% of customers','% of market','Customers','Market','# codes','Personicx NS codes','Earlier index','Earlier year','Card details','LTV'])];
   const totC=stat(S.rows.map(r=>r.code)).c,totM=stat(S.rows.map(r=>r.code)).m;
   ord.forEach((s,i)=>{const r=SUM0+i,st=stat(s.codes),ix=st.idx;
     sum[r-1]=[{v:i+1,s:5},{v:s.name,s:2},{f:bandF('D'+r),v:BANDS[bandOf(ix)].name},{f:`IF(AND(H${r}>0,$H$${SUMT}>0),(G${r}/$G$${SUMT})/(H${r}/$H$${SUMT})*100,0)`,v:ix,s:5},
       {f:`IF($G$${SUMT}>0,G${r}/$G$${SUMT},0)`,v:st.share,s:3},{f:`IF($H$${SUMT}>0,H${r}/$H$${SUMT},0)`,v:st.mshare,s:3},
       {f:`SUMIFS(${cmCust},${cmSeg},A${r})`,v:st.c,s:4},{f:`SUMIFS(${cmMkt},${cmSeg},A${r})`,v:st.m,s:4},{f:`COUNTIF(${cmSeg},A${r})`,v:s.codes.length},
-      {v:s.codes.slice().sort().join(', ')},s.prev!=null?{v:Math.round(s.prev),s:5}:'',s.prev!=null?S.prevYear:'',{v:segLines(s).join(' | ')}];});
+      {v:s.codes.slice().sort().join(', ')},s.prev!=null?{v:Math.round(s.prev),s:5}:'',s.prev!=null?S.prevYear:'',{v:segLines(s).join(' | ')},s.ltv?{v:s.ltv}:''];});
   sum[SUMT-1]=[ '',{v:'Total',s:2},'','',{f:`SUM(E${SUM0}:E${SUMT-1})`,v:1,s:3},{f:`SUM(F${SUM0}:F${SUMT-1})`,v:1,s:3},{f:`SUM(${cmCust})`,v:totC,s:9},{f:`SUM(${cmMkt})`,v:totM,s:9},{f:`SUM(I${SUM0}:I${SUMT-1})`,v:S.rows.length-unassigned().length}];
   const cm=[[{v:'Code map',s:8}],[{v:'Segment # is the only input. Fit check flags codes that sit oddly with their segment (income more than 2.5x away under 60, net worth more than 4x away at 60+, or two bands from the segment’s index).'}],[],
     H(['Code','Personicx name','Segment #','Segment name','Customers','Market','Index','Kids','Married','Avg age','Avg income','Avg net worth','Fit check'])];
@@ -3649,7 +3729,7 @@ window.__segWorkbook=function(){
     ['xl/workbook.xml',wb],
     ['xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
     ['xl/styles.xml',STYLES],
-    ['xl/worksheets/sheet1.xml',sheetXML(sum,[5,34,26,9,14,12,13,13,9,60,12,12,70])],
+    ['xl/worksheets/sheet1.xml',sheetXML(sum,[5,34,26,9,14,12,13,13,9,60,12,12,70,12])],
     ['xl/worksheets/sheet2.xml',sheetXML(cm,[8,34,11,34,12,12,9,20,10,9,13,14,48])]]);
 };
 
@@ -3663,18 +3743,21 @@ async function loadPdfJs(){
 }
 // one "meet the segments" page worth of text lines -> a segment, or null when the page isn't one
 function parseCardLines(lines){
-  lines=lines.map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean);
+  lines=lines.map(l=>l.replace(/\s+/g,' ').trim()).filter(l=>l&&!/^\d+$/.test(l)&&!/^fl$/i.test(l)&&!/©|Re\s*ex\s*Blu|Reflex\s*Blu/i.test(l));
   const ci=lines.findIndex(l=>/Personicx\s+NS\s+codes?\s*:/i.test(l));if(ci<0)return null;
-  const ii=lines.findIndex(l=>/^Index\b/i.test(l));
-  let nameLines=lines.slice(0,ii>=0&&ii<ci?ii:ci).filter(l=>!/^\d+$/.test(l)&&!/Reflex\s*Blu/i.test(l));
-  const prior={};let m,re=/Index\s*\((\d{4})\)\s*:\s*(\d+)/gi;const idxLine=ii>=0?lines.slice(ii,ci).join(' '):'';
-  while((m=re.exec(idxLine)))prior[m[1]]=+m[2];
-  if(!Object.keys(prior).length){const m2=/Index\s*:\s*(\d+)/i.exec(idxLine);if(m2)prior['?']=+m2[1];}
+  const nameLines=lines.slice(0,ci);
+  const flat=lines.join(' ');
+  const prior={};let m;const re=/Index\s*\((\d{4})\)\s*:\s*(\d+)/gi;
+  while((m=re.exec(flat)))prior[m[1]]=+m[2];
+  if(!Object.keys(prior).length){const m2=/\bIndex\s*:\s*(\d+)/i.exec(flat);if(m2)prior['?']=+m2[1];}
+  const lt=/(\d+\s*Month\s*)?LTV\s*:\s*\$?\s*([\d,]+(?:\.\d+)?)/i.exec(flat);
+  const ltv=lt?{label:((lt[1]||'')+'LTV').replace(/\s+/g,' ').trim(),val:'$'+lt[2]}:null;
+  const sh=/([\d.]+)\s*%\.?\s*Customer\s*Base\s*\/\s*([\d.]+)\s*%\s*Market\s*Area/i.exec(flat);
   let codeTxt=lines[ci].replace(/^.*codes?\s*:/i,'');let k=ci+1;
   while(k<lines.length&&/^[\d,\s]+$/.test(lines[k])&&/\d/.test(lines[k])){codeTxt+=','+lines[k];k++;}
   const codes=[...new Set((codeTxt.match(/\d{1,2}/g)||[]).map(pad2))];
-  const rest=lines.slice(k).filter(l=>!/Reflex\s*Blu/i.test(l)&&!/^\d+$/.test(l));
-  return {name:nameLines.join(' ').trim(),codes,prior,lines:rest};
+  const rest=lines.slice(k).filter(l=>!/\bIndex\b/i.test(l)&&!/\bLTV\b/i.test(l)&&!/Customer\s*Base/i.test(l));
+  return {name:nameLines.join(' ').trim(),codes,prior,ltv,share:sh?[+sh[1],+sh[2]]:null,lines:rest};
 }
 async function readPmaPdf(file,setStatus){
   const lib=await loadPdfJs(),pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise,out=[];
@@ -3766,14 +3849,15 @@ function impPreview(segs,label,saved){
 ${missing.length?`<div class="box warn">${missing.length} code${missing.length>1?'s are':' is'} not in any segment (${missing.slice(0,14).join(', ')}${missing.length>14?'…':''}). They’ll show under “Not in a segment” so you can place ${missing.length>1?'them':'it'}.</div>`:''}
 ${dup.length?`<div class="box warn">Code${dup.length>1?'s':''} ${[...new Set(dup)].join(', ')} appeared in more than one segment — kept in the first.</div>`:''}
 ${unknown.length?`<div class="box warn">Code${unknown.length>1?'s':''} ${[...new Set(unknown)].join(', ')} aren’t in this distribution and were ignored.</div>`:''}
-<table class="tbl"><tr><th>Segment</th><th>Codes</th><th>Earlier index</th><th>Picture</th></tr>${segs.map(s=>{const pv=s.prior[lastYr]!=null?s.prior[lastYr]:s.prior['?'];return `<tr><td>${esc(s.name)}</td><td>${s.codes.length}</td><td>${pv!=null?pv:'—'}</td><td>${s.photo?'✓':'—'}</td></tr>`;}).join('')}</table>
+<table class="tbl"><tr><th>Segment</th><th>Codes</th><th>Earlier index</th><th>LTV</th><th>Picture</th></tr>${segs.map(s=>{const pv=s.prior[lastYr]!=null?s.prior[lastYr]:s.prior['?'];return `<tr><td>${esc(s.name)}</td><td>${s.codes.length}</td><td>${pv!=null?pv:'—'}</td><td>${s.ltv?esc(s.ltv.val):'—'}</td><td>${s.photo?'✓':'—'}</td></tr>`;}).join('')}</table>
 <label class="fld" style="margin:4px 0">Earlier year <input type="text" id="impPY" value="${esc(lastYr)}" style="width:70px"></label>
 <div class="hint">Names, descriptions and pictures carry over. You can still rename any segment. Codes are locked behind an “Unlock” so they can’t move by accident.</div>
 <div class="dbtn"><button class="btn" id="impBack" type="button">Back</button><button class="btn primary" id="impGo" type="button">Use these ${segs.length} segments</button></div>`;
   $('impBack').onclick=openImport;
   $('impGo').onclick=()=>{
     const py=$('impPY').value.trim();
-    S.segs=segs.map(x=>({id:uid(),name:x.name,codes:x.codes.slice().sort(),photo:x.photo||null,lines:x.lines&&x.lines.length?x.lines:null,prev:(x.prior[lastYr]!=null?x.prior[lastYr]:x.prior['?']!=null?x.prior['?']:null)}));
+    S.segs=segs.map(x=>({id:uid(),name:x.name,codes:x.codes.slice().sort(),photo:x.photo||null,lines:x.lines&&x.lines.length?x.lines:null,prev:(x.prior[lastYr]!=null?x.prior[lastYr]:x.prior['?']!=null?x.prior['?']:null),ltv:x.ltv?x.ltv.val:null}));
+    const lt0=segs.find(x=>x.ltv);if(lt0){S.showLtv=true;S.ltvLabel=lt0.ltv.label||S.ltvLabel;}
     S.prevYear=py;if(py&&/^\d{4}$/.test(py)&&(!S.year||+S.year<=+py))S.year=String(+py+1);
     S.locked=true;S.mode='existing';S.sel=S.segs[0]?S.segs[0].id:null;
     const fresh=autoGroups(S.minShare);S.drift=driftNote(fresh);
@@ -3795,14 +3879,15 @@ window.__segSet=function(d){
   S.client=d.client||'';setRows(d.rows);
   const sv=d.saved;
   if(sv&&sv.segs&&sv.segs.length){
-    S.segs=sv.segs.map(s=>({id:s.id||uid(),name:s.name,codes:(s.codes||[]).filter(c=>S.by[c]),photo:s.photo||null,lines:s.custom&&s.lines&&s.lines.length?s.lines:null,prev:s.prev!=null?s.prev:null}));
-    Object.assign(S,{mode:sv.mode||'build',locked:!!sv.locked,minShare:sv.minShare||5,year:sv.year||S.year,prevYear:sv.prevYear||'',style:Object.assign({pos:'tr',size:100},sv.style||{}),sel:sv.sel&&segById(sv.sel)?sv.sel:null});
+    S.segs=sv.segs.map(s=>({id:s.id||uid(),name:s.name,codes:(s.codes||[]).filter(c=>S.by[c]),photo:s.photo||null,lines:s.custom&&s.lines&&s.lines.length?s.lines:null,prev:s.prev!=null?s.prev:null,ltv:s.ltv||null}));
+    Object.assign(S,{mode:sv.mode||'build',locked:!!sv.locked,minShare:sv.minShare||5,showShare:sv.showShare!==false,showLtv:!!sv.showLtv,ltvLabel:sv.ltvLabel||'11 Month LTV',year:sv.year||S.year,prevYear:sv.prevYear||'',style:Object.assign({pos:'tr',size:100},sv.style||{}),sel:sv.sel&&segById(sv.sel)?sv.sel:null});
     if(!S.sel&&S.segs[0])S.sel=S.segs[0].id;
+    S.log=sv.log||null;S.orig=sv.orig||null;
   }else suggest();
   $('minShare').value=S.minShare;render();
 };
 window.__segGet=function(){return {v:1,mode:S.mode,locked:S.locked,minShare:S.minShare,year:S.year,prevYear:S.prevYear,style:S.style,sel:S.sel,
-  segs:S.segs.map(s=>({id:s.id,name:s.name,codes:s.codes,photo:s.photo,custom:!!s.lines,lines:s.lines||segLines(s),prev:s.prev,idx:Math.round(segIdx(s))}))};};
+  segs:S.segs.map(s=>({id:s.id,name:s.name,codes:s.codes,photo:s.photo,custom:!!s.lines,lines:s.lines||segLines(s),prev:s.prev,ltv:s.ltv||null,idx:Math.round(segIdx(s))})),showShare:S.showShare,showLtv:S.showLtv,ltvLabel:S.ltvLabel,log:S.log,orig:S.orig};};
 window.__segCount=()=>S.segs.length;
 window.__segState=S;window.__segApi={parseCardLines,autoGroups,describe,stat,cardSVG,dividerSVG,bandOf,impPreview,readPmaPdf};
 <\/script>
@@ -4068,6 +4153,24 @@ function breakCompares(an){            // anyone comparing against `an` is now o
 }
 
 /* ============================== step 1: look-alike report ============================== */
+async function repFromDist(file){
+  const sh=await readSheets(await file.arrayBuffer());
+  for(const sheet of sh){
+    const g=sheet.grid||[];let hr=-1,cc=-1;
+    for(let r=0;r<Math.min(g.length,20)&&hr<0;r++)(g[r]||[]).forEach((v,c)=>{if(hr<0&&/^segment\s*(number|no\.?|#|code)$/i.test(String(v).trim())){hr=r;cc=c;}});
+    if(hr<0)continue;
+    const head=g[hr]||[],counts=[];head.forEach((v,c)=>{if(/^count$/i.test(String(v).trim()))counts.push(c);});
+    if(counts.length<2)continue;
+    const rows=[];
+    for(let r=hr+1;r<g.length;r++){const row=g[r]||[],n=parseInt(String(row[cc]==null?'':row[cc]).trim(),10);
+      if(!(n>=1&&n<=NSEG)||!/^\d{1,2}$/.test(String(row[cc]).trim()))continue;
+      rows.push({desc:pad2(n)+' '+String(row[cc+1]||'').trim(),custN:+row[counts[0]]||0,prosN:+row[counts[1]]||0});}
+    if(rows.length<10)continue;
+    const client=String(file.name).replace(/\.[^.]+$/,'').replace(/_+/g,' ').replace(/^\s*Personicx\s*(NS\s*)?Distribution\s*[-\u2013]*\s*/i,'').replace(/\s*(19|20)\d\d\s*$/,'').trim();
+    return {client,distOnly:true,elements:[{name:'Personicx Lifestage Cluster',code:'PX002272',rows}],totals:{prospects:rows.reduce((a,r)=>a+r.prosN,0),matched:rows.reduce((a,r)=>a+r.custN,0)}};
+  }
+  throw new Error('I couldn\u2019t find the Personicx distribution in that workbook. I look for a table with a \u201cSegment Number\u201d column and two \u201cCount\u201d columns (customers, then market).');
+}
 async function loadLal(file){
   const an=S.a;
   breakCompares(an);dropFrame(an);an.lal=null;an.wb=null;an.plan=null;an.lalErr='';an.loading=file.name;an.progress='Reading…';an.cmpWith='';
@@ -4075,9 +4178,9 @@ async function loadLal(file){
   try{
     an.engine=await makeFrame('puzzle',an);
     const w=an.engine.contentWindow,prog={set textContent(v){an.progress=v;if(S.a===an)$('lalHint').textContent=v;}};
-    const rep=/\.json$/i.test(file.name)?JSON.parse(await file.text()):await w.readPdf(file,prog);
+    const rep=/\.json$/i.test(file.name)?JSON.parse(await file.text()):/\.xls[xm]$/i.test(file.name)?await repFromDist(file):await w.readPdf(file,prog);
     const px=extractPersonicx(rep);
-    an.lal={rep,px,name:file.name,client:rep.client||''};
+    an.lal={rep,px,name:file.name,client:rep.client||'',distOnly:!!rep.distOnly};
     if(!an.name)an.name=uniqueName(an,defaultName(rep,file.name));
   }catch(e){
     an.lal=null;an.lalErr=e.message||String(e);if(an.engine){an.engine.remove();an.engine=null;}
@@ -4179,12 +4282,12 @@ function renderAnBar(){
   const built=S.list.filter(a=>a.wb).length;$('dlAll').hidden=built<2;
   renderChartBar();
 }
-const puzzleOff=an=>!!an&&(an.cust.src==='file'||an.mkt.src==='file');
+const puzzleOff=an=>!!an&&(an.cust.src==='file'||an.mkt.src==='file'||!!(an.lal&&an.lal.distOnly));
 function renderChartBar(){
   refreshPeers();
   const L=withLal(),multi=L.length>1;
   const t=q=>document.querySelector('#vtabs [data-v="'+q+'"]');
-  t('chart').disabled=t('app').disabled=!S.a.wb;const po=puzzleOff(S.a);t('puzzle').disabled=!S.a.lal||po;t('puzzle').classList.toggle('blurred',po);t('puzzle').title=po?'Puzzle man is built from the look-alike report, so it is off while you use your own customer or market counts.':'';t('seg').disabled=!S.a.wb;$('addSlide').disabled=!S.a.lal;
+  t('chart').disabled=t('app').disabled=!S.a.wb;const po=puzzleOff(S.a);t('puzzle').disabled=!S.a.lal||po;t('puzzle').classList.toggle('blurred',po);t('puzzle').title=po?(S.a.lal&&S.a.lal.distOnly?'Puzzle man needs the look-alike report. You uploaded a Personicx distribution, so it is off.':'Puzzle man is built from the look-alike report, so it is off while you use your own customer or market counts.'):'';t('seg').disabled=!S.a.wb;$('addSlide').disabled=!S.a.lal;
   if(po&&S.view==='puzzle'&&S.a.wb&&!$('pgRender').hidden)setTimeout(()=>showTab('chart'),0);
   const at=$('anTabs');at.hidden=!multi;at.innerHTML='';
   if(multi)L.forEach(an=>{const b=document.createElement('button');b.type='button';b.className='btn'+(an===S.a?' on':'');b.textContent=an.name;b.onclick=()=>selectAn(an);at.appendChild(b);});
@@ -4193,13 +4296,14 @@ function syncUI(){
   const an=S.a;touch();
   // step 1
   $('lalTitle').textContent=an.loading||(an.lal?an.lal.name:'Choose your look-alike report');
-  $('lalHint').innerHTML=an.loading?esc(an.progress||'Reading…'):(an.lal?'Drop a different report to replace it, or <u>browse</u>.':'Drag &amp; drop the PDF here, or <u>browse</u>.');
+  $('lalHint').innerHTML=an.loading?esc(an.progress||'Reading…'):(an.lal?'Drop a different report to replace it, or <u>browse</u>.':'Drag &amp; drop the PDF here (or a Personicx distribution .xlsx), or <u>browse</u>.');
   const chips=$('lalChips');chips.hidden=!an.lal;
   if(an.lal){const px=an.lal.px,rep=an.lal.rep;
     chips.innerHTML=(rep.client?'<span class="chip info">'+esc(rep.client)+'</span>':'')
       +'<span class="chip ok">'+fmt(px.matched||[...px.seg.values()].reduce((a,b)=>a+b.c,0))+' customers matched</span>'
       +'<span class="chip info">'+fmt(px.prospects||[...px.seg.values()].reduce((a,b)=>a+b.m,0))+' prospects analyzed</span>'
-      +'<span class="chip ok">'+px.seg.size+' of '+NSEG+' Personicx segments found</span>';}
+      +'<span class="chip ok">'+px.seg.size+' of '+NSEG+' Personicx segments found</span>'
+      +(an.lal.distOnly?'<span class="chip warn">Distribution file: puzzle man is off</span>':'');}
   $('nameRow').hidden=!an.lal;if(an.lal&&document.activeElement!==$('anName'))$('anName').value=an.name;
   box($('lalMsg'),'err',an.lalErr?esc(an.lalErr):'');
   setStep('st1',an.lal?'done':'active');
@@ -4683,7 +4787,7 @@ const pmOf=a=>{try{if(a.frames&&a.frames.puzzle&&a.engine&&a.engine.contentWindo
 function snapshot(){
   if(!S.creator)S.creator=userName();
   return {format:'pma-project',v:1,id:S.projectId,title:S.title||autoTitle(),creator:S.creator||'',updated:Date.now(),
-    analyses:withLal().map(a=>({name:a.name,lal:{rep:a.lal.rep,name:a.lal.name,client:a.lal.client},cust:{src:a.cust.src,file:packFile(a.cust.file)},mkt:{src:a.mkt.src,file:packFile(a.mkt.file)},cmpWith:(S.list.find(x=>x.id===a.cmpWith)||{}).name||'',pm:pmOf(a),seg:segOf(a)})),
+    analyses:withLal().map(a=>({name:a.name,lal:{rep:a.lal.rep,name:a.lal.name,client:a.lal.client,distOnly:!!a.lal.distOnly},cust:{src:a.cust.src,file:packFile(a.cust.file)},mkt:{src:a.mkt.src,file:packFile(a.mkt.file)},cmpWith:(S.list.find(x=>x.id===a.cmpWith)||{}).name||'',pm:pmOf(a),seg:segOf(a)})),
     deck:S.deck.map(d=>({title:d.title,svg:d.svg,key:d.key||null,lock:d.lock||null}))};
 }
 let saveTimer=0;
@@ -4763,7 +4867,7 @@ async function openProject(rec){
     viewer.innerHTML='';S.deck.forEach(d=>URL.revokeObjectURL(d.url));S.deck=[];S.list.forEach(a=>a.tok++);S.list=[];
     for(const x of rec.analyses||[]){
       const an=mkAn();an.name=x.name;const rep=x.lal.rep;
-      an.lal={rep,px:extractPersonicx(rep),name:x.lal.name,client:x.lal.client};
+      an.lal={rep,px:extractPersonicx(rep),name:x.lal.name,client:x.lal.client,distOnly:!!(x.lal.distOnly||rep.distOnly)};
       an.cust={src:x.cust.src,file:unpackFile(x.cust.file)};an.mkt={src:x.mkt.src,file:unpackFile(x.mkt.file)};an.pmSaved=x.pm||null;an.segSaved=x.seg||null;
       an.engine=await makeFrame('puzzle',an);S.list.push(an);
     }
