@@ -3192,6 +3192,8 @@ renderStage();
   .pgnav button{all:unset;box-sizing:border-box;cursor:pointer;padding:9px 16px;border-radius:10px 10px 0 0;font-size:13px;font-weight:700;color:var(--mut);border:1px solid transparent;border-bottom:0}
   .pgnav button.on{background:#fff;color:var(--navy);border-color:var(--line)}
   .tw{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:auto}
+  .tw.tall{max-height:calc(100vh - 150px);min-height:320px}
+  .tw.tall table.st th{z-index:2}
   table.st{width:100%;border-collapse:collapse;font-size:13px;min-width:1080px}
   table.st th{position:sticky;top:0;background:#f6f8fb;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--mut);text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
   table.st td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -3435,11 +3437,9 @@ window.__segPlan=function(pre){
   const rows=[],divs=[],cards=[];
   for(let b=0;b<5;b++){
     const here=ord.filter(s=>bandOf(segIdx(s))===b);if(!here.length)continue;
-    divs.push({title:'Segments – '+BANDS[b].name.toLowerCase(),svg:dividerSVG(b),key:'seg:'+pre+'band:'+b});
     here.forEach(s=>cards.push({title:'Segment – '+(s.name||'Unnamed'),svg:cardSVG(s),key:'seg:'+pre+'c:'+s.id,band:b}));
   }
-  // dividers and cards interleaved by band, so the deck reads in order
-  const items=[];for(let b=0;b<5;b++){const d=divs.find(x=>x.key==='seg:'+pre+'band:'+b);if(d)items.push(d);cards.filter(c=>c.band===b).forEach(c=>items.push(c));}
+  const items=cards;
   return {cards,divs,items};
 };
 
@@ -3475,7 +3475,7 @@ function renderMain(){
   const s=segById(S.sel),M=$('main');
   if(!s){M.innerHTML='<div class="empty">Pick a segment on the left.</div>';return;}
   const st=stat(s.codes),d=describe(s.codes),b=bandOf(st.idx);
-  let h=`<div class="tabs"><button data-t="content" class="${S.tab==='content'?'on':''}" type="button">Content</button><button data-t="style" class="${S.tab==='style'?'on':''}" type="button">Style</button></div><div class="row2" style="margin:0 0 10px"><div class="seg" style="align-self:center;margin-bottom:4px"><button class="btn sm${S.view==='card'?' on':''}" data-v="card" type="button">Segment card</button><button class="btn sm${S.view==='div'?' on':''}" data-v="div" type="button">Band divider</button></div></div>`;
+  let h=`<div class="tabs"><button data-t="content" class="${S.tab==='content'?'on':''}" type="button">Content</button><button data-t="style" class="${S.tab==='style'?'on':''}" type="button">Style</button></div>`;
   const hasPrev=S.segs.some(x=>x.prev!=null),hasPS=S.segs.some(x=>x.prevShare);
   h+=`<div id="stageWrap"><div id="stage">${S.view==='card'?cardSVG(s):dividerSVG(b)}</div><div id="boxOv" hidden><i class="hdl" data-h="nw"></i><i class="hdl" data-h="ne"></i><i class="hdl" data-h="sw"></i><i class="hdl" data-h="se"></i></div></div>
 <div class="hint">${S.view==='card'?'Drag the text box to move it, drag a corner to resize it.':''}</div>
@@ -3648,7 +3648,7 @@ function renderCodes(){
   let h=`<div class="row2" style="margin:0 0 10px"><span class="hint" style="margin:0">Every Personicx code with its own numbers. Click a column to sort, click a code for its highlights, or change the Segment dropdown to move it. Amber rows sit oddly with their segment.</span></div><div class="tw"><table class="st" style="min-width:1000px"><thead><tr>${th('code','Code')}${th('name','Personicx name')}${th('cust','Customers','n')}${th('share','% cust','n')}${th('mkt','Market','n')}${th('mshare','% market','n')}${th('idx','Index','n')}${th('age','Avg age','n')}${th('kids','Kids')}${th('mar','Married')}${th('inc','Avg income','n')}${th('nw','Avg net worth','n')}${th('seg','Segment')}<th>Flag</th></tr></thead><tbody>`;
   let prevS=null;
   const legend=`<div class="row2" style="margin:0 0 10px">${orderedSegs().map(g=>`<span class="pill" style="background:${colorOf(g)}">${esc(g.name)} · ${Math.round(segIdx(g))}</span>`).join('')}</div>`;
-  h=h.replace('</span></div><div class="tw">','</span></div>'+legend+'<div class="tw">');
+  h=h.replace('</span></div><div class="tw">','</span></div>'+legend+'<div class="tw tall">');
   rows.forEach(r=>{const s=segOf[r.code],iss=s?fitIssues(s,r.code):[],bc=colorOf(s);
     if(co.k==='seg'&&s!==prevS){const n=s?s.codes.length:rows.filter(x=>!segOf[x.code]).length;h+=`<tr><td colspan="14" style="background:${bc};color:#fff;font-weight:800;padding:7px 10px">${s?esc(s.name)+' · index '+Math.round(segIdx(s)):'Not in a segment'} · ${n} code${n>1?'s':''}</td></tr>`;}
     prevS=s;
@@ -4471,7 +4471,7 @@ async function segPlan(an){
   const P=w.__segPlan(pre?an.name+':':''),other=P;
   const un=w.eval('unassigned().length');
   const rows=[
-    {id:'segall',label:'Segment cards with band dividers',note:P.cards.length+' segment'+(P.cards.length===1?'':'s')+' under '+P.divs.length+' band divider'+(P.divs.length===1?'':'s')+', in order'+(un?' · '+un+' code'+(un>1?'s are':' is')+' not placed yet':''),items:P.items.map(x=>Object.assign({},x,{title:pre+x.title}))}];
+    {id:'segall',label:'Segment cards',note:P.cards.length+' segment'+(P.cards.length===1?'':'s')+', highest index first'+(un?' · '+un+' code'+(un>1?'s are':' is')+' not placed yet':''),items:P.items.map(x=>Object.assign({},x,{title:pre+x.title}))}];
   return rows.filter(r=>r.items.length);
 }
 async function segProjects(){
