@@ -202,6 +202,7 @@
   }
   @media (max-width:760px){.cols2,.tiles{grid-template-columns:1fr} .sbody{padding-left:26px} .hero h1{font-size:24px}}
 .btn.blurred{filter:blur(2.5px);opacity:.45;pointer-events:auto;cursor:not-allowed}
+.gate{border:1px solid #f0d29a;background:#fff8e8;border-radius:12px;padding:14px 16px;margin:0 0 14px}.gate h4{margin:0 0 4px;font-size:14px;color:#7a4a00}.gate p{margin:0 0 10px;font-size:12.5px;color:#7a4a00;line-height:1.45}.gate .gr{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #f0d29a;font-size:13px}.gate .gr .nm{flex:1}.gate .ok{color:var(--ok);font-weight:700}.gate.done{background:var(--okbg);border-color:#bfe5d0}.gate.done h4{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -307,6 +308,7 @@
         <div><h2>Presentation</h2><p>One deck instead of one-off files. Put the slides in order, then export them all at once.</p></div>
         <div class="rowbtns" id="deckExport" hidden><button class="btn primary" id="dkPdf" type="button">Export PDF</button><button class="btn" id="dkPng" type="button">PNG (.zip)</button><button class="btn" id="dkSvg" type="button">SVG (.zip)</button></div>
       </div>
+      <div id="dlGate" class="gate" hidden></div>
       <div class="empty" id="deckEmpty">
         <b>No slides yet</b>
         <span>Start building adds the bubble chart, every appendix page and the puzzle man exactly as they look now. You can also add slides one at a time from the charts page, such as a compare version.</span>
@@ -2652,6 +2654,7 @@ const pmKey=it=>it.g?'g:'+it.g.id:'p:'+it.p.label;
 function pmPages(){return pmItems().map((it,i)=>({title:pmTitle(it),key:pmKey(it),svg:pmSlide(i,true)}));}
 window.__pmOn=()=>pmActive();
 window.renderPieceSlides=pmPages;
+window.__pmRows=()=>pmVis().flatMap(p=>linesOf(p).map(l=>[String(p.header||p.label),l.text,l.bpi==null?'':l.bpi,l.prev==null?'':l.prev]));
 window.__pmPlan=()=>{const pi=pmPieceItems(),gi=pmGroupItems();   // everything that could be added to a presentation, so the shell can offer a checklist
   return {cmp:!!state.cmp.on,
     pieces:pi.map((it,i)=>({title:pmTitle(it),key:pmKey(it),svg:pmPieceSlide(it,i,true)})),
@@ -3205,6 +3208,13 @@ renderStage();
   table.st th[data-k]{cursor:pointer;user-select:none}table.st th[data-k]:hover{color:var(--navy)}
   .dz{margin-top:12px;border:2px dashed #b6c2d2;border-radius:12px;padding:12px;text-align:center;font-size:12.5px;color:var(--mut)}
   .hl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12.5px;margin:0 0 10px}.hl b{color:var(--mut);font-weight:600}
+  #stageWrap{position:relative}
+  #boxOv{position:absolute;border:2px dashed #fff;outline:2px solid var(--accent);cursor:move;touch-action:none}
+  #boxOv .hdl{position:absolute;width:14px;height:14px;background:#fff;border:2px solid var(--accent);border-radius:3px}
+  #boxOv .hdl[data-h=nw]{left:-9px;top:-9px;cursor:nwse-resize}#boxOv .hdl[data-h=ne]{right:-9px;top:-9px;cursor:nesw-resize}#boxOv .hdl[data-h=sw]{left:-9px;bottom:-9px;cursor:nesw-resize}#boxOv .hdl[data-h=se]{right:-9px;bottom:-9px;cursor:nwse-resize}
+  .opts{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#f8fafd;font-size:13px}
+  .opts label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.opts input[type=checkbox]{width:auto;height:auto}
+  .opts .dim{opacity:.45;cursor:not-allowed}
   .empty{padding:60px 20px;text-align:center;color:var(--mut)}
 </style>
 </head>
@@ -3214,7 +3224,7 @@ renderStage();
   <button class="btn" id="reBtn" type="button">Re-suggest</button>
   <label class="fld" id="minFld" title="Groups smaller than this share of customers are folded into their closest neighbour">Smallest segment <input type="number" id="minShare" min="1" max="25" step="1" value="5">% of customers</label>
   <span class="sp"></span>
-  <span class="fld" title="What goes at the bottom of each card"><label><input type="checkbox" id="shChk" style="width:auto;height:auto"> Customer base / market area %</label> <label><input type="checkbox" id="ltvChk" style="width:auto;height:auto"> LTV</label> <input type="text" id="ltvLab" style="width:110px" placeholder="LTV label"></span>
+  <label class="fld" id="cmpFld" title="Show last year’s index on the cards"><input type="checkbox" id="cmpChk" style="width:auto;height:auto"> Compare to earlier year</label>
   <label class="fld">Years <input type="text" id="yrPrev" style="width:64px" placeholder="earlier"> <input type="text" id="yr" style="width:64px" placeholder="this year"></label>
   <button class="btn" id="xlsBtn" type="button">Segments workbook (.xlsx)</button>
 </div>
@@ -3242,11 +3252,13 @@ const BANDS=[
   {name:'Neutral',short:'Neutral',min:80,color:'#7a8794'},
   {name:'Brand resistant',short:'Resistant',min:50,color:'#d98a2b'},
   {name:'Extremely brand resistant',short:'Extremely resistant',min:0,color:'#b42318'}];
+const PAL=['#2563eb','#e11d48','#16a34a','#f59e0b','#7c3aed','#0891b2','#db2777','#65a30d','#ea580c','#475569','#0d9488','#a16207'];
+function colorOf(g){if(!g)return '#9aa5b1';if(!g.color){const used=new Set(S.segs.map(x=>x.color).filter(Boolean));g.color=PAL.find(c=>!used.has(c))||PAL[S.segs.indexOf(g)%PAL.length];}return g.color;}
 const bandOf=i=>{i=Math.round(i);return i>=150?0:i>=120?1:i>=80?2:i>=50?3:4;};
 
 /* ------------------------------------------------------------------ state */
 const S={client:'',rows:[],by:{},tc:0,tm:0,segs:[],mode:'build',minShare:5,sel:null,page:'table',log:null,orig:null,toast:null,undo:null,sort:{seg:{k:'idx',d:-1},code:{k:'code',d:1}},view:'card',tab:'content',
-  year:String(new Date().getFullYear()),prevYear:'',style:{pos:'tr',size:100},showShare:true,showLtv:false,ltvLabel:'11 Month LTV',locked:false,ref:null,drift:null,notes:[]};
+  year:String(new Date().getFullYear()),prevYear:'',style:{pos:'tr',size:100},compare:true,showPrevShare:false,showShare:true,showLtv:false,ltvLabel:'11 Month LTV',locked:false,ref:null,drift:null,notes:[]};
 const segById=id=>S.segs.find(s=>s.id===id);
 const rowOf=c=>S.by[c];
 
@@ -3368,35 +3380,46 @@ function wrap(text,size,weight,italic,maxW){
 function segLines(s){return s.lines&&s.lines.length?s.lines:describe(s.codes).lines;}
 function indexLabel(s){
   const ix=Math.round(segIdx(s));
-  if(s.prev!=null&&isFinite(s.prev))return {a:'Index ('+(S.prevYear||'earlier')+'): '+Math.round(s.prev)+'; ',b:'Index ('+(S.year||'now')+'): '+ix};
+  if(S.compare&&s.prev!=null&&isFinite(s.prev))return {a:'Index ('+(S.prevYear||'earlier')+'): '+Math.round(s.prev)+'; ',b:'Index ('+(S.year||'now')+'): '+ix};
   return {a:'',b:'Index: '+ix};
 }
 function codesLine(s){const c=s.codes.slice().sort();return 'Personicx NS code'+(c.length>1?'s':'')+': '+c.join(', ');}
-function cardSVG(s){
-  const sc=(S.style.size||100)/100,boxW=Math.round(760*sc+120);
-  const inner=boxW-70,nameSz=Math.round(54*sc),idxSz=Math.round(34*sc),codeSz=Math.round(23*sc),lnSz=Math.round(28*sc);
+function cardGeom(s){
+  const sc=(S.style.size||100)/100,boxW=Math.round(880*sc);
+  const inner=boxW-70*sc,nameSz=Math.round(54*sc),idxSz=Math.round(34*sc),codeSz=Math.round(23*sc),lnSz=Math.round(28*sc);
   const nm=wrap(s.name||'Segment name',nameSz,'bold',false,inner),il=indexLabel(s),cl=wrap(codesLine(s),codeSz,'normal',true,inner),dl=segLines(s);
   const ltvLine=S.showLtv&&s.ltv?(S.ltvLabel?S.ltvLabel+': ':'')+s.ltv:'';
-  const st0=stat(s.codes),shareLine=S.showShare?st0.share*100>=0?(st0.share*100).toFixed(2)+'% Customer Base / '+(st0.mshare*100).toFixed(2)+'% Market Area':'':'';
-  const h=28+nm.length*nameSz*1.18+14+idxSz*1.2+(ltvLine?lnSz*1.35:0)+12+cl.length*codeSz*1.35+10+dl.length*lnSz*1.4+(shareLine?lnSz*1.1+16:0)+22;
-  const m=60,pos=S.style.pos||'tr';
-  const x=pos[1]==='r'?SW-m-boxW:m,y=pos[0]==='t'?m:SH-m-h-34;
-  let t='',cy=y+28;const cx=x+boxW/2;
+  const st0=stat(s.codes),shareLine=S.showShare?(st0.share*100).toFixed(2)+'% Customer Base / '+(st0.mshare*100).toFixed(2)+'% Market Area':'';
+  const ps=S.compare&&S.showPrevShare&&s.prevShare&&isFinite(s.prevShare[0])?s.prevShare:null;
+  const prevLine=ps?'Earlier'+(S.prevYear?' ('+S.prevYear+')':'')+': '+(+ps[0]).toFixed(2)+'% Customer Base / '+(+ps[1]).toFixed(2)+'% Market Area':'';
+  const pz=Math.round(lnSz*.8);
+  const h=28*sc+nm.length*nameSz*1.18+14*sc+idxSz*1.2+(ltvLine?lnSz*1.35:0)+12*sc+cl.length*codeSz*1.35+10*sc+dl.length*lnSz*1.4+(shareLine?lnSz*1.1+16*sc:0)+(prevLine?pz*1.5:0)+22*sc;
+  let t='',cy=28*sc;const cx=boxW/2;
   nm.forEach(l=>{cy+=nameSz*1.0;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${nameSz}" font-weight="700" fill="#fff">${esc(l)}</text>`;cy+=nameSz*.18;});
-  cy+=14+idxSz*.95;
+  cy+=14*sc+idxSz*.95;
   t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${idxSz}" font-weight="700" fill="#fff">${il.a?`<tspan>${esc(il.a)}</tspan><tspan fill="${GOLD}">${esc(il.b)}</tspan>`:esc(il.b)}</text>`;
   cy+=idxSz*.25;
   if(ltvLine){cy+=lnSz*1.05;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${lnSz}" font-weight="700" fill="#fff">${esc(ltvLine)}</text>`;cy+=lnSz*.3;}
-  cy+=12;
+  cy+=12*sc;
   cl.forEach(l=>{cy+=codeSz*1.2;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${codeSz}" font-style="italic" fill="#fff">${esc(l)}</text>`;cy+=codeSz*.15;});
-  cy+=10;
+  cy+=10*sc;
   dl.forEach(l=>{cy+=lnSz*1.1;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${lnSz}" fill="#fff">${esc(l)}</text>`;cy+=lnSz*.3;});
-  if(shareLine){cy+=16+lnSz*1.0;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${Math.round(lnSz*.92)}" font-weight="700" fill="${GOLD}">${esc(shareLine)}</text>`;}
+  if(shareLine){cy+=16*sc+lnSz*1.0;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${Math.round(lnSz*.92)}" font-weight="700" fill="${GOLD}">${esc(shareLine)}</text>`;}
+  if(prevLine){cy+=pz*1.4;t+=`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${pz}" font-style="italic" fill="#fff" fill-opacity=".9">${esc(prevLine)}</text>`;}
+  return {w:boxW,h,body:t};
+}
+function boxPlace(s,g){
+  const k=s.box?s.box.k:1,w=g.w*k,h=g.h*k;
+  if(s.box)return {x:s.box.x,y:s.box.y,k,w,h};
+  const m=60,pos=S.style.pos||'tr';
+  return {x:pos[1]==='r'?SW-m-w:m,y:pos[0]==='t'?m:SH-m-h-34,k,w,h};
+}
+function cardSVG(s){
+  const g=cardGeom(s),p=boxPlace(s,g);
   const bg=s.photo?`<image href="${s.photo}" x="0" y="0" width="${SW}" height="${SH}" preserveAspectRatio="xMidYMid slice"/>`
     :`<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#26427f"/><stop offset="1" stop-color="#152a58"/></linearGradient></defs><rect width="${SW}" height="${SH}" fill="url(#g)"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SW} ${SH}" font-family="Arial, Helvetica, sans-serif">${bg}
-<rect x="${x}" y="${y}" width="${boxW}" height="${h}" rx="4" fill="#1d2a44" fill-opacity=".9" stroke="#e9ecf3" stroke-width="5"/>${t}
-</svg>`;
+<g id="boxG" transform="translate(${p.x} ${p.y}) scale(${p.k})"><rect width="${g.w}" height="${g.h}" rx="4" fill="#1d2a44" fill-opacity=".9" stroke="#e9ecf3" stroke-width="5"/>${g.body}</g></svg>`;
 }
 function dividerSVG(b){
   const words=BANDS[b].name.toLowerCase().split(' '),last=words.pop(),pre=words.join(' ');
@@ -3434,7 +3457,7 @@ function renderList(){
     const sh=here.reduce((a,s)=>a+stat(s.codes).share,0);
     h+=`<div class="bandh"><i style="background:${BANDS[b].color}"></i>${BANDS[b].name}<em>${Math.round(sh*100)}% of customers</em></div>`;
     for(const s of here){const st=stat(s.codes),fl=bandFlag(s);
-      h+=`<button class="srow${s.id===S.sel?' on':''}" data-id="${s.id}" data-drop="${s.id}" type="button"><span class="nm"><span class="n">${esc(s.name||'Unnamed')}</span><span class="sub">${s.codes.length} code${s.codes.length===1?'':'s'} · ${Math.round(st.share*100)}% of customers</span>${fl?'<span class="flag" style="margin:3px 0 0;white-space:normal">'+esc(fl)+'</span>':''}</span><span class="ix">${Math.round(st.idx)}</span></button>`;}
+      h+=`<button class="srow${s.id===S.sel?' on':''}" data-id="${s.id}" data-drop="${s.id}" type="button"><i style="width:10px;height:10px;border-radius:50%;background:${colorOf(s)};flex:none"></i><span class="nm"><span class="n">${esc(s.name||'Unnamed')}</span><span class="sub">${s.codes.length} code${s.codes.length===1?'':'s'} · ${Math.round(st.share*100)}% of customers</span>${fl?'<span class="flag" style="margin:3px 0 0;white-space:normal">'+esc(fl)+'</span>':''}</span><span class="ix">${Math.round(st.idx)}</span></button>`;}
   }
   const un=unassigned();
   if(un.length)h+=`<div class="bandh" style="color:var(--bad)">Not in a segment<em>${un.length}</em></div><div class="chips" style="padding:0 4px 6px">${un.map(c=>`<button class="code bad" data-un="${c}" type="button">${c}</button>`).join('')}</div>`;
@@ -3453,11 +3476,18 @@ function renderMain(){
   if(!s){M.innerHTML='<div class="empty">Pick a segment on the left.</div>';return;}
   const st=stat(s.codes),d=describe(s.codes),b=bandOf(st.idx);
   let h=`<div class="tabs"><button data-t="content" class="${S.tab==='content'?'on':''}" type="button">Content</button><button data-t="style" class="${S.tab==='style'?'on':''}" type="button">Style</button></div><div class="row2" style="margin:0 0 10px"><div class="seg" style="align-self:center;margin-bottom:4px"><button class="btn sm${S.view==='card'?' on':''}" data-v="card" type="button">Segment card</button><button class="btn sm${S.view==='div'?' on':''}" data-v="div" type="button">Band divider</button></div></div>`;
-  h+=`<div id="stage">${S.view==='card'?cardSVG(s):dividerSVG(b)}</div>`;
+  const hasPrev=S.segs.some(x=>x.prev!=null),hasPS=S.segs.some(x=>x.prevShare);
+  h+=`<div id="stageWrap"><div id="stage">${S.view==='card'?cardSVG(s):dividerSVG(b)}</div><div id="boxOv" hidden><i class="hdl" data-h="nw"></i><i class="hdl" data-h="ne"></i><i class="hdl" data-h="sw"></i><i class="hdl" data-h="se"></i></div></div>
+<div class="hint">${S.view==='card'?'Drag the text box to move it, drag a corner to resize it.':''}</div>
+<div class="opts"><b style="font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--mut)">On the card</b>
+<label class="${hasPrev?'':'dim'}" title="${hasPrev?'':'Needs earlier numbers: use existing segments first'}"><input type="checkbox" id="oCmp" ${S.compare?'checked':''} ${hasPrev?'':'disabled'}> Compare to earlier year</label>
+<label class="${hasPS&&S.compare?'':'dim'}" title="${hasPS?'':'Your earlier file had no customer / market percentages'}"><input type="checkbox" id="oPS" ${S.showPrevShare?'checked':''} ${hasPS&&S.compare?'':'disabled'}> Earlier customer &amp; market %</label>
+<label><input type="checkbox" id="oSh" ${S.showShare?'checked':''}> Customer base / market area %</label>
+<label><input type="checkbox" id="oLtv" ${S.showLtv?'checked':''}> LTV</label>${S.showLtv?`<input type="text" id="oLtvLab" value="${esc(S.ltvLabel)}" placeholder="label" style="width:120px;height:28px">`:''}</div>`;
   if(S.tab==='style'){
     h+=`<label class="f">Text box position</label><div class="seg" id="posSeg">${[['tr','Top right'],['tl','Top left'],['br','Bottom right'],['bl','Bottom left']].map(([k,l])=>`<button class="btn${S.style.pos===k?' on':''}" data-p="${k}" type="button">${l}</button>`).join('')}</div>
 <label class="f">Text size</label><input type="range" id="szRng" min="80" max="130" step="5" value="${S.style.size}" style="width:240px"> <span id="szVal">${S.style.size}%</span>
-<div class="hint">Style applies to every card in the set.</div>`;
+<div class="row2"><button class="btn sm" id="boxReset" type="button">Reset this box</button><button class="btn sm" id="boxAll" type="button">Use this box position &amp; size on every card</button></div><div class="hint">Text size and corner apply to every card. Or drag and resize the box on the preview for this card only.</div>`;
   }else{
     h+=`<label class="f">Segment name <span style="text-transform:none;font-weight:500">(you write this one)</span></label><input type="text" id="nm" value="${esc(s.name)}" style="width:100%;max-width:520px">
 <label class="f">Picture</label><div class="photo"><div class="thumb" style="${s.photo?`background-image:url(${s.photo})`:''}"></div><label class="btn sm" style="cursor:pointer">${s.photo?'Replace picture':'Upload picture'}<input type="file" id="photoIn" accept="image/*" hidden></label>${s.photo?'<button class="btn sm" id="photoDel" type="button">Remove</button>':''}</div><div class="hint">Custom for each client and segment. Without one the card is plain navy with the same text box.</div>
@@ -3473,19 +3503,39 @@ ${S.showLtv?`<label class="f">${esc(S.ltvLabel||'LTV')}</label><input type="text
   }
   M.innerHTML=h;wireMain(s);
 }
+function refreshStage(s){$('stage').innerHTML=S.view==='card'?cardSVG(s):dividerSVG(bandOf(segIdx(s)));placeOverlay(s);}
+function placeOverlay(s){const ov=$('boxOv');if(!ov)return;if(S.view!=='card'){ov.hidden=true;return;}const g=cardGeom(s),p=boxPlace(s,g);ov.hidden=false;ov.style.left=p.x/SW*100+'%';ov.style.top=p.y/SH*100+'%';ov.style.width=p.w/SW*100+'%';ov.style.height=p.h/SH*100+'%';}
+function wireBox(s){
+  const ov=$('boxOv'),wr=$('stageWrap');if(!ov)return;
+  const cl=(v,a,b)=>Math.max(a,Math.min(b,v));let mode=null,st=null;
+  ov.onpointerdown=e=>{const g=cardGeom(s),p=boxPlace(s,g);st={px:e.clientX,py:e.clientY,p,g,h:e.target.dataset.h||''};mode=st.h?'resize':'move';ov.setPointerCapture(e.pointerId);e.preventDefault();};
+  ov.onpointermove=e=>{if(!mode)return;const f=SW/wr.getBoundingClientRect().width,dx=(e.clientX-st.px)*f,dy=(e.clientY-st.py)*f,p=st.p,g=st.g;
+    if(mode==='move')s.box={x:cl(p.x+dx,0,SW-p.w),y:cl(p.y+dy,0,SH-p.h),k:p.k};
+    else{const w=st.h.includes('w'),n=st.h.includes('n'),ax=w?p.x+p.w:p.x,ay=n?p.y+p.h:p.y,mx=(w?p.x:p.x+p.w)+dx,k=cl(Math.abs(mx-ax)/g.w,.35,1.8),nw=g.w*k,nh=g.h*k;
+      s.box={x:w?ax-nw:ax,y:n?ay-nh:ay,k};}
+    const q=boxPlace(s,g),G=$('boxG');if(G)G.setAttribute('transform','translate('+q.x+' '+q.y+') scale('+q.k+')');placeOverlay(s);};
+  ov.onpointerup=e=>{if(!mode)return;mode=null;try{parent.touch&&parent.touch();}catch(x){}};
+  placeOverlay(s);
+}
 function wireMain(s){
   const M=$('main');
+  wireBox(s);
+  const so=(id,fn)=>{const el=$(id);if(el)el.onchange=fn;};
+  so('oCmp',e=>{S.compare=e.target.checked;render();});so('oPS',e=>{S.showPrevShare=e.target.checked;render();});so('oSh',e=>{S.showShare=e.target.checked;render();});so('oLtv',e=>{S.showLtv=e.target.checked;render();});
+  const ol=$('oLtvLab');if(ol)ol.oninput=()=>{S.ltvLabel=ol.value;refreshStage(s);};
+  const br=$('boxReset');if(br)br.onclick=()=>{s.box=null;render();};
+  const ba=$('boxAll');if(ba)ba.onclick=()=>{const p=boxPlace(s,cardGeom(s));S.segs.forEach(x=>x.box={x:p.x,y:p.y,k:p.k});render();};
   M.querySelectorAll('.tabs [data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;renderMain();});
   M.querySelectorAll('.tabs [data-v]').forEach(b=>b.onclick=()=>{S.view=b.dataset.v;renderMain();});
-  M.querySelectorAll('#posSeg [data-p]').forEach(b=>b.onclick=()=>{S.style.pos=b.dataset.p;renderMain();});
-  const sz=$('szRng');if(sz)sz.oninput=()=>{S.style.size=+sz.value;$('szVal').textContent=sz.value+'%';$('stage').innerHTML=S.view==='card'?cardSVG(s):dividerSVG(bandOf(segIdx(s)));};
-  const nm=$('nm');if(nm)nm.oninput=()=>{s.name=nm.value;$('stage').innerHTML=S.view==='card'?cardSVG(s):dividerSVG(bandOf(segIdx(s)));renderList();};
+  M.querySelectorAll('#posSeg [data-p]').forEach(b=>b.onclick=()=>{S.style.pos=b.dataset.p;S.segs.forEach(x=>x.box=null);renderMain();});
+  const sz=$('szRng');if(sz)sz.oninput=()=>{S.style.size=+sz.value;$('szVal').textContent=sz.value+'%';refreshStage(s);};
+  const nm=$('nm');if(nm)nm.oninput=()=>{s.name=nm.value;refreshStage(s);renderList();};
   const pi=$('photoIn');if(pi)pi.onchange=async e=>{const f=e.target.files[0];if(!f)return;try{s.photo=await shrinkPhoto(f);render();}catch(err){msg('err','That picture couldn’t be read.');}};
   const pd=$('photoDel');if(pd)pd.onclick=()=>{s.photo=null;render();};
   M.querySelectorAll('#codeChips .code').forEach(b=>b.onclick=()=>openMove(b,b.dataset.c,s));
   const ul=$('unlock');if(ul)ul.onclick=unlockAsk;
-  const li=$('ltvIn');if(li)li.oninput=()=>{s.ltv=li.value.trim()||null;$('stage').innerHTML=cardSVG(s);S.view='card';};
-  const ln=$('lines');if(ln)ln.oninput=()=>{s.lines=ln.value.split('\n').map(x=>x.trim()).filter(Boolean);$('stage').innerHTML=cardSVG(s);S.view='card';};
+  const li=$('ltvIn');if(li)li.oninput=()=>{s.ltv=li.value.trim()||null;refreshStage(s);};
+  const ln=$('lines');if(ln)ln.oninput=()=>{s.lines=ln.value.split('\n').map(x=>x.trim()).filter(Boolean);refreshStage(s);};
   const lr=$('linesReset');if(lr)lr.onclick=()=>{s.lines=null;render();};
   const mb=$('mergeBtn');if(mb)mb.onclick=()=>{const t=segById($('mergeSel').value);if(!t)return;t.codes=t.codes.concat(s.codes).sort();S.segs=S.segs.filter(x=>x!==s);S.sel=t.id;render();};
   const ds=$('delSeg');if(ds)ds.onclick=()=>delSeg(s);
@@ -3547,7 +3597,7 @@ function moveCode(code,to){
   else if(to){const t=segById(to);if(t)t.codes=t.codes.concat([code]).sort();}
 }
 const pct=x=>(x*100).toFixed(1)+'%';
-function chipHTML(s,c){const r=S.by[c],iss=s?fitIssues(s,c):[];return `<button class="code${iss.length?' bad':''}${S.locked?' lock':''}" ${S.locked?'':'draggable="true" '}data-c="${c}" ${s?`data-s="${s.id}"`:''} type="button" title="${esc((r?r.name+' · index '+Math.round(r.idx):'')+(iss.length?' · worth a look: '+iss.join('; '):''))}">${c}<small>${r?Math.round(r.idx):''}</small></button>`;}
+function chipHTML(s,c){const r=S.by[c],iss=s?fitIssues(s,c):[],cc=colorOf(s);return `<button class="code${iss.length?' bad':''}${S.locked?' lock':''}" style="border-left:6px solid ${cc}" ${S.locked?'':'draggable="true" '}data-c="${c}" ${s?`data-s="${s.id}"`:''} type="button" title="${esc((r?r.name+' · index '+Math.round(r.idx):'')+(iss.length?' · worth a look: '+iss.join('; '):''))}">${c}<small>${r?Math.round(r.idx):''}</small></button>`;}
 function flaggedList(){const out=[];for(const g of S.segs)for(const c of g.codes){const iss=fitIssues(g,c);if(iss.length)out.push({code:c,seg:g,iss,bh:betterHome(c,g)});}return out;}
 function summaryHTML(){
   const L=S.log,sh=Math.round(S.tc?100:0),n=S.segs.length,fl=flaggedList();
@@ -3575,7 +3625,7 @@ function renderTable(){
   let h=summaryHTML()+`<div class="row2" style="margin:0 0 10px"><span class="hint" style="margin:0;flex:1;min-width:260px">Audit what the tool suggested. Click a code to move it, rename, edit the characteristics, add or delete a segment. Index, band and shares recalculate as you go. When it looks right, open <b>Segment slides</b>.</span><button class="btn sm" id="addSeg" type="button">+ New segment</button></div>`;
   h+=`<div class="tw"><table class="st"><thead><tr><th>#</th>${th('name','Segment')}${th('band','Band')}${th('cust','Customers','n')}${th('share','% cust','n')}${th('mkt','Market','n')}${th('mshare','% market','n')}${th('idx','Index','n')}${th('nc','Personicx codes')}<th>Characteristics</th>${S.showLtv?'<th>LTV</th>':''}<th></th></tr></thead><tbody>`;
   ord.forEach((s,i)=>{const st=stat(s.codes),b=bandOf(st.idx),fl=bandFlag(s);
-    h+=`<tr data-id="${s.id}" data-drop="${s.id}"><td>${i+1}</td><td class="nmc"><textarea data-nm rows="2" style="font-weight:700">${esc(s.name)}</textarea>${s.prev!=null?`<div class="hint">earlier index ${Math.round(s.prev)}${fl?' <span class="flag">'+esc(fl)+'</span>':''}</div>`:''}</td>
+    h+=`<tr data-id="${s.id}" data-drop="${s.id}" style="box-shadow:inset 7px 0 0 ${colorOf(s)}"><td>${i+1}</td><td class="nmc"><textarea data-nm rows="2" style="font-weight:700">${esc(s.name)}</textarea>${s.prev!=null?`<div class="hint">earlier index ${Math.round(s.prev)}${fl?' <span class="flag">'+esc(fl)+'</span>':''}</div>`:''}</td>
 <td><span class="pill" style="background:${BANDS[b].color}">${BANDS[b].name}</span></td><td class="n">${fmt(st.c)}</td><td class="n">${pct(st.share)}</td><td class="n">${fmt(st.m)}</td><td class="n">${pct(st.mshare)}</td><td class="n ixb" style="color:${BANDS[b].color}">${Math.round(st.idx)}</td>
 <td class="chc"><div class="chips">${s.codes.slice().sort().map(c=>chipHTML(s,c)).join('')||'<span class="hint">No codes</span>'}</div></td>
 <td class="cc"><textarea data-ch rows="4">${esc(segLines(s).join('\n'))}</textarea>${s.lines?'<button class="btn sm" data-chr type="button" style="margin-top:5px">Reset to data</button>':''}</td>
@@ -3596,13 +3646,13 @@ function renderCodes(){
   const rows=S.rows.slice().sort((a,b)=>{const x=cv[co.k](a),y=cv[co.k](b);return (x<y?-1:x>y?1:0)*co.d||a.code.localeCompare(b.code);});
   const th=(k,l,c)=>`<th${c?` class="${c}"`:''} data-k="${k}" title="Sort">${l}${co.k===k?(co.d>0?' ▲':' ▼'):''}</th>`;
   let h=`<div class="row2" style="margin:0 0 10px"><span class="hint" style="margin:0">Every Personicx code with its own numbers. Click a column to sort, click a code for its highlights, or change the Segment dropdown to move it. Amber rows sit oddly with their segment.</span></div><div class="tw"><table class="st" style="min-width:1000px"><thead><tr>${th('code','Code')}${th('name','Personicx name')}${th('cust','Customers','n')}${th('share','% cust','n')}${th('mkt','Market','n')}${th('mshare','% market','n')}${th('idx','Index','n')}${th('age','Avg age','n')}${th('kids','Kids')}${th('mar','Married')}${th('inc','Avg income','n')}${th('nw','Avg net worth','n')}${th('seg','Segment')}<th>Flag</th></tr></thead><tbody>`;
-  const RNG=['150+','120–149','80–119','50–79','under 50'];let prevB=-1;
-  const legend=`<div class="row2" style="margin:0 0 10px">${BANDS.map((b,i)=>`<span class="pill" style="background:${b.color}">${b.name} · ${RNG[i]}</span>`).join('')}</div>`;
+  let prevS=null;
+  const legend=`<div class="row2" style="margin:0 0 10px">${orderedSegs().map(g=>`<span class="pill" style="background:${colorOf(g)}">${esc(g.name)} · ${Math.round(segIdx(g))}</span>`).join('')}</div>`;
   h=h.replace('</span></div><div class="tw">','</span></div>'+legend+'<div class="tw">');
-  rows.forEach(r=>{const s=segOf[r.code],iss=s?fitIssues(s,r.code):[],bi=bandOf(r.idx),bc=BANDS[bi].color;
-    if(co.k==='idx'&&bi!==prevB){const n=rows.filter(x=>bandOf(x.idx)===bi).length;h+=`<tr><td colspan="14" style="background:${bc};color:#fff;font-weight:800;padding:7px 10px">${BANDS[bi].name} · index ${RNG[bi]} · ${n} code${n>1?'s':''}</td></tr>`;}
-    prevB=bi;
-    h+=`<tr style="background:${iss.length?'#fffaf0':bc+'14'};box-shadow:inset 6px 0 0 ${bc}"><td><button class="code" data-c="${r.code}" ${s?`data-s="${s.id}"`:''} type="button"><b>${r.code}</b></button></td><td>${esc(r.name||'')}</td><td class="n">${fmt(r.cust||0)}</td><td class="n">${pct(S.tc?(r.cust||0)/S.tc:0)}</td><td class="n">${fmt(r.mkt||0)}</td><td class="n">${pct(S.tm?(r.mkt||0)/S.tm:0)}</td><td class="n ixb" style="color:${BANDS[bandOf(r.idx)].color}">${Math.round(r.idx)}</td><td class="n">${Math.round(r.avgAge||0)}</td><td>${esc(r.kids||'')}</td><td>${esc(r.mar||'')}</td><td class="n">$${fmt(r.avgInc||0)}</td><td class="n">$${fmt(r.avgNW||0)}</td><td><select data-mv="${r.code}"${S.locked?' disabled':''}>${opts(s&&s.id)}</select></td><td class="hint" style="margin:0">${esc(iss.join('; '))}${iss.length?(()=>{const bh=betterHome(r.code,s);return bh?` → <b>${esc(bh.seg.name)}</b>`:'';})():''}</td></tr>`;});
+  rows.forEach(r=>{const s=segOf[r.code],iss=s?fitIssues(s,r.code):[],bc=colorOf(s);
+    if(co.k==='seg'&&s!==prevS){const n=s?s.codes.length:rows.filter(x=>!segOf[x.code]).length;h+=`<tr><td colspan="14" style="background:${bc};color:#fff;font-weight:800;padding:7px 10px">${s?esc(s.name)+' · index '+Math.round(segIdx(s)):'Not in a segment'} · ${n} code${n>1?'s':''}</td></tr>`;}
+    prevS=s;
+    h+=`<tr style="background:${iss.length?'#fffaf0':bc+'14'};box-shadow:inset 7px 0 0 ${bc}"><td><button class="code" data-c="${r.code}" ${s?`data-s="${s.id}"`:''} type="button"><b>${r.code}</b></button></td><td>${esc(r.name||'')}</td><td class="n">${fmt(r.cust||0)}</td><td class="n">${pct(S.tc?(r.cust||0)/S.tc:0)}</td><td class="n">${fmt(r.mkt||0)}</td><td class="n">${pct(S.tm?(r.mkt||0)/S.tm:0)}</td><td class="n ixb">${Math.round(r.idx)}</td><td class="n">${Math.round(r.avgAge||0)}</td><td>${esc(r.kids||'')}</td><td>${esc(r.mar||'')}</td><td class="n">$${fmt(r.avgInc||0)}</td><td class="n">$${fmt(r.avgNW||0)}</td><td><select data-mv="${r.code}" style="border-left:7px solid ${bc}"${S.locked?' disabled':''}>${opts(s&&s.id)}</select></td><td class="hint" style="margin:0">${esc(iss.join('; '))}${iss.length?(()=>{const bh=betterHome(r.code,s);return bh?` → <b>${esc(bh.seg.name)}</b>`:'';})():''}</td></tr>`;});
   T.innerHTML=h+'</tbody></table></div>';
 }
 $('tbl').addEventListener('change',e=>{
@@ -3643,7 +3693,7 @@ function render(){
   $('msg').innerHTML=m;
   $('modeSeg').querySelectorAll('.btn').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
   $('reBtn').hidden=S.mode==='existing'&&S.locked;$('minFld').hidden=$('reBtn').hidden;
-  $('yr').value=S.year;$('yrPrev').value=S.prevYear;$('shChk').checked=S.showShare;$('ltvChk').checked=S.showLtv;$('ltvLab').value=S.ltvLabel;$('ltvLab').hidden=!S.showLtv;
+  $('yr').value=S.year;$('yrPrev').value=S.prevYear;$('cmpChk').checked=S.compare;$('cmpFld').hidden=!S.segs.some(x=>x.prev!=null);
   try{parent.touch&&parent.touch();}catch(e){}
 }
 async function shrinkPhoto(file){
@@ -3661,11 +3711,9 @@ $('reBtn').addEventListener('click',async()=>{
   suggest();S.drift=null;render();});
 $('minShare').addEventListener('change',e=>{S.minShare=Math.max(1,Math.min(25,+e.target.value||5));});
 $('yr').addEventListener('input',e=>{S.year=e.target.value.trim();renderMain();});
-$('shChk').addEventListener('change',e=>{S.showShare=e.target.checked;render();});
-$('ltvChk').addEventListener('change',e=>{S.showLtv=e.target.checked;render();});
-$('ltvLab').addEventListener('input',e=>{S.ltvLabel=e.target.value;if(S.page==='slides')renderMain();});
+$('cmpChk').addEventListener('change',e=>{S.compare=e.target.checked;render();});
 $('yrPrev').addEventListener('input',e=>{S.prevYear=e.target.value.trim();renderMain();});
-$('xlsBtn').addEventListener('click',()=>{try{const u=window.__segWorkbook();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=(S.client?S.client.replace(/[^\w]+/g,'_')+'_':'')+'Segments.xlsx';document.body.appendChild(a);a.click();a.remove();}catch(e){msg('err',esc(e.message||e));}});
+$('xlsBtn').addEventListener('click',()=>{try{const u=window.__segWorkbook();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=(S.client?S.client.replace(/[^\w]+/g,'_')+'_':'')+'Segments.xlsx';document.body.appendChild(a);a.click();a.remove();try{parent.markSegDl(window);}catch(x){}}catch(e){msg('err',esc(e.message||e));}});
 
 /* ------------------------------------------------------------------ xlsx writer */
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
@@ -3802,12 +3850,12 @@ async function readSegWorkbook(file){
   if(hr<0)throw new Error('I couldn’t find a Code column and a Segment column in that workbook.');
   const names={},extra={};
   if(sm){const sg=sm.grid;let h2=-1;for(let r=0;r<12;r++){const row=sg[r]||[];if(row.some(v=>/^segment$/i.test(String(v).trim()))&&row.some(v=>/^#$|number/i.test(String(v).trim()))){h2=r;break;}}
-    if(h2>=0){const head=sg[h2].map(v=>String(v).toLowerCase().trim()),iN=head.indexOf('#')>=0?head.indexOf('#'):head.findIndex(x=>/number/.test(x)),iS=head.indexOf('segment'),iX=head.findIndex(x=>x==='index'),iD=head.findIndex(x=>/card details/.test(x));
-      for(let r=h2+1;r<sg.length;r++){const row=sg[r]||[];if(row[iN]==null||row[iS]==null||String(row[iS])==='Total')continue;names[String(row[iN])]=String(row[iS]);extra[String(row[iN])]={idx:iX>=0?row[iX]:null,lines:iD>=0&&row[iD]?String(row[iD]).split('|').map(x=>x.trim()).filter(Boolean):null};}}}
+    if(h2>=0){const head=sg[h2].map(v=>String(v).toLowerCase().trim()),iN=head.indexOf('#')>=0?head.indexOf('#'):head.findIndex(x=>/number/.test(x)),iS=head.indexOf('segment'),iX=head.findIndex(x=>x==='index'),iD=head.findIndex(x=>/card details/.test(x)),iC=head.findIndex(x=>x==='% of customers'),iM=head.findIndex(x=>x==='% of market');
+      for(let r=h2+1;r<sg.length;r++){const row=sg[r]||[];if(row[iN]==null||row[iS]==null||String(row[iS])==='Total')continue;names[String(row[iN])]=String(row[iS]);extra[String(row[iN])]={share:(iC>=0&&iM>=0&&isFinite(+row[iC])&&isFinite(+row[iM])&&row[iC]!==''&&row[iM]!=='')?[+row[iC]*100,+row[iM]*100]:null,idx:iX>=0?row[iX]:null,lines:iD>=0&&row[iD]?String(row[iD]).split('|').map(x=>x.trim()).filter(Boolean):null};}}}
   const map={};
   for(let r=hr+1;r<g.length;r++){const row=g[r]||[];if(row[cc]==null)continue;const code=pad2(String(row[cc]).replace(/\D/g,''));if(!/^\d{2}$/.test(code)||String(row[cc])==='Total')continue;
     let key=sc>=0&&row[sc]!=null&&row[sc]!==''?String(row[sc]):nc>=0&&row[nc]!=null?String(row[nc]):'';if(!key)continue;(map[key]=map[key]||[]).push(code);}
-  const segs=Object.keys(map).map(k=>{const isNum=/^\d+$/.test(k),e=extra[k]||{};return {name:isNum?(names[k]||'Segment '+k):k,codes:[...new Set(map[k])],prior:e.idx!=null&&e.idx!==''?{'?':+e.idx}:{},lines:e.lines||[],photo:null};});
+  const segs=Object.keys(map).map(k=>{const isNum=/^\d+$/.test(k),e=extra[k]||{};return {name:isNum?(names[k]||'Segment '+k):k,codes:[...new Set(map[k])],prior:e.idx!=null&&e.idx!==''?{'?':+e.idx}:{},lines:e.lines||[],photo:null,share:e.share||null};});
   return segs;
 }
 function openImport(){
@@ -3823,7 +3871,7 @@ function openImport(){
 async function loadProjects(){
   try{const L=await parent.segProjects();if(!L.length)return;
     const d=document.createElement('div');d.innerHTML=`<label class="f">Or start from a saved project</label><select id="impProj" style="width:100%"><option value="">choose…</option>${L.map((p,i)=>`<option value="${i}">${esc(p.label)}</option>`).join('')}</select>`;
-    $('impBody').insertBefore(d,$('impSt'));$('impProj').onchange=e=>{const p=L[+e.target.value];if(!p)return;impPreview(p.seg.segs.map(s=>({name:s.name,codes:s.codes,prior:{'?':s.idx!=null?s.idx:null},lines:s.custom?s.lines:null,photo:s.photo})),p.label,p.seg);};
+    $('impBody').insertBefore(d,$('impSt'));$('impProj').onchange=e=>{const p=L[+e.target.value];if(!p)return;impPreview(p.seg.segs.map(s=>({name:s.name,codes:s.codes,prior:{'?':s.idx!=null?s.idx:null},lines:s.custom?s.lines:null,photo:s.photo,share:s.sc!=null?[s.sc,s.sm]:null})),p.label,p.seg);};
   }catch(e){}
 }
 async function impFile(f){
@@ -3856,7 +3904,8 @@ ${unknown.length?`<div class="box warn">Code${unknown.length>1?'s':''} ${[...new
   $('impBack').onclick=openImport;
   $('impGo').onclick=()=>{
     const py=$('impPY').value.trim();
-    S.segs=segs.map(x=>({id:uid(),name:x.name,codes:x.codes.slice().sort(),photo:x.photo||null,lines:x.lines&&x.lines.length?x.lines:null,prev:(x.prior[lastYr]!=null?x.prior[lastYr]:x.prior['?']!=null?x.prior['?']:null),ltv:x.ltv?x.ltv.val:null}));
+    S.segs=segs.map(x=>({id:uid(),name:x.name,codes:x.codes.slice().sort(),photo:x.photo||null,lines:x.lines&&x.lines.length?x.lines:null,prev:(x.prior[lastYr]!=null?x.prior[lastYr]:x.prior['?']!=null?x.prior['?']:null),ltv:x.ltv?x.ltv.val:null,prevShare:x.share||null}));
+    S.compare=true;
     const lt0=segs.find(x=>x.ltv);if(lt0){S.showLtv=true;S.ltvLabel=lt0.ltv.label||S.ltvLabel;}
     S.prevYear=py;if(py&&/^\d{4}$/.test(py)&&(!S.year||+S.year<=+py))S.year=String(+py+1);
     S.locked=true;S.mode='existing';S.sel=S.segs[0]?S.segs[0].id:null;
@@ -3879,15 +3928,15 @@ window.__segSet=function(d){
   S.client=d.client||'';setRows(d.rows);
   const sv=d.saved;
   if(sv&&sv.segs&&sv.segs.length){
-    S.segs=sv.segs.map(s=>({id:s.id||uid(),name:s.name,codes:(s.codes||[]).filter(c=>S.by[c]),photo:s.photo||null,lines:s.custom&&s.lines&&s.lines.length?s.lines:null,prev:s.prev!=null?s.prev:null,ltv:s.ltv||null}));
-    Object.assign(S,{mode:sv.mode||'build',locked:!!sv.locked,minShare:sv.minShare||5,showShare:sv.showShare!==false,showLtv:!!sv.showLtv,ltvLabel:sv.ltvLabel||'11 Month LTV',year:sv.year||S.year,prevYear:sv.prevYear||'',style:Object.assign({pos:'tr',size:100},sv.style||{}),sel:sv.sel&&segById(sv.sel)?sv.sel:null});
+    S.segs=sv.segs.map(s=>({id:s.id||uid(),color:s.color||null,name:s.name,codes:(s.codes||[]).filter(c=>S.by[c]),photo:s.photo||null,lines:s.custom&&s.lines&&s.lines.length?s.lines:null,prev:s.prev!=null?s.prev:null,ltv:s.ltv||null,prevShare:s.prevShare||null,box:s.box||null}));
+    Object.assign(S,{mode:sv.mode||'build',locked:!!sv.locked,minShare:sv.minShare||5,showShare:sv.showShare!==false,compare:sv.compare!==false,showPrevShare:!!sv.showPrevShare,showLtv:!!sv.showLtv,ltvLabel:sv.ltvLabel||'11 Month LTV',year:sv.year||S.year,prevYear:sv.prevYear||'',style:Object.assign({pos:'tr',size:100},sv.style||{}),sel:sv.sel&&segById(sv.sel)?sv.sel:null});
     if(!S.sel&&S.segs[0])S.sel=S.segs[0].id;
     S.log=sv.log||null;S.orig=sv.orig||null;
   }else suggest();
   $('minShare').value=S.minShare;render();
 };
 window.__segGet=function(){return {v:1,mode:S.mode,locked:S.locked,minShare:S.minShare,year:S.year,prevYear:S.prevYear,style:S.style,sel:S.sel,
-  segs:S.segs.map(s=>({id:s.id,name:s.name,codes:s.codes,photo:s.photo,custom:!!s.lines,lines:s.lines||segLines(s),prev:s.prev,ltv:s.ltv||null,idx:Math.round(segIdx(s))})),showShare:S.showShare,showLtv:S.showLtv,ltvLabel:S.ltvLabel,log:S.log,orig:S.orig};};
+  segs:S.segs.map(s=>({id:s.id,color:s.color||null,name:s.name,codes:s.codes,photo:s.photo,custom:!!s.lines,lines:s.lines||segLines(s),prev:s.prev,ltv:s.ltv||null,prevShare:s.prevShare||null,box:s.box||null,sc:+(stat(s.codes).share*100).toFixed(2),sm:+(stat(s.codes).mshare*100).toFixed(2),idx:Math.round(segIdx(s))})),compare:S.compare,showPrevShare:S.showPrevShare,showShare:S.showShare,showLtv:S.showLtv,ltvLabel:S.ltvLabel,log:S.log,orig:S.orig};};
 window.__segCount=()=>S.segs.length;
 window.__segState=S;window.__segApi={parseCardLines,autoGroups,describe,stat,cardSVG,dividerSVG,bandOf,impPreview,readPmaPdf};
 <\/script>
@@ -4091,7 +4140,7 @@ function extractPersonicx(rep){
 
 /* ============================== app state: one "analysis" per look-alike report ============================== */
 const uid=()=>Math.random().toString(36).slice(2);
-const mkAn=()=>({id:uid(),name:'',lal:null,loading:'',progress:'',lalErr:'',cust:{src:'lal',file:null},mkt:{src:'lal',file:null},cerr:{cust:'',mkt:''},wb:null,plan:null,frames:{},engine:null,opened:false,cmpWith:'',peerIn:{},tok:0});
+const mkAn=()=>({id:uid(),dl:{},name:'',lal:null,loading:'',progress:'',lalErr:'',cust:{src:'lal',file:null},mkt:{src:'lal',file:null},cerr:{cust:'',mkt:''},wb:null,plan:null,frames:{},engine:null,opened:false,cmpWith:'',peerIn:{},tok:0});
 const S={fold:new Set(),view:'chart',deck:[],list:[],a:null,dragI:null,deckView:'grid',selId:null,projectId:null,title:'',restoring:false,histUrls:[],histEdit:false,histSel:new Set(),histIds:[],msel:new Set(),anchor:null,dragGroup:false};
 S.list.push(S.a=mkAn());
 ['lal','cust','mkt','wb','plan','frames','engine','opened'].forEach(k=>Object.defineProperty(S,k,{get(){return S.a[k];},set(v){S.a[k]=v;}}));
@@ -4224,7 +4273,7 @@ function computePlan(an){
   return {cust,mkt,notes,errors};
 }
 async function refreshPlan(an){
-  if(!an.lal)return;const tok=++an.tok;an.wb=null;
+  if(!an.lal)return;const tok=++an.tok;an.wb=null;an.dl={};
   breakCompares(an);dropFrame(an,'bubble');dropFrame(an,'seg');an.planErr='';
   an.plan=computePlan(an);
   if(S.a===an)syncUI();
@@ -4632,9 +4681,53 @@ function dnd(el,i){
   el.addEventListener('dragleave',()=>el.classList.remove('over'));
   el.addEventListener('drop',e=>{if(S.dragI==null)return;e.preventDefault();e.stopPropagation();const from=S.dragI,grp=S.dragGroup;S.dragI=null;S.dragGroup=false;if(grp)dropGroup(i);else moveSlide(from,i);});
 }
+/* ===== required downloads before the deck can leave the tool ===== */
+function xlsxBytes(sheetName,rows,widths){
+  const xe=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'),col=n=>{let r='';n++;while(n>0){const m=(n-1)%26;r=String.fromCharCode(65+m)+r;n=Math.floor((n-1)/26);}return r;};
+  let x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>'+widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>';
+  rows.forEach((r,ri)=>{x+='<row r="'+(ri+1)+'">';r.forEach((v,ci)=>{if(v===''||v==null)return;const ref=col(ci)+(ri+1);x+=typeof v==='number'?'<c r="'+ref+'"><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"'+(ri===0?' s="1"':'')+'><is><t xml:space="preserve">'+xe(v)+'</t></is></c>';});x+='</row>';});
+  x+='</sheetData></worksheet>';
+  const files={'[Content_Types].xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+   '_rels/.rels':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+   'xl/workbook.xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'+xe(sheetName)+'" sheetId="1" r:id="rId1"/></sheets></workbook>',
+   'xl/_rels/workbook.xml.rels':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+   'xl/styles.xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF002855"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs></styleSheet>',
+   'xl/worksheets/sheet1.xml':x};
+  const e=new TextEncoder();return writeZip(Object.entries(files).map(([n,t])=>storeEntry(n,e.encode(t))));
+}
+const pmWbName=an=>'Puzzle_Man'+(an.name?'_'+slug(an.name):'')+'.xlsx';
+async function puzzleWorkbook(an){
+  await ensurePuzzle(an);const rows=an.engine.contentWindow.__pmRows();
+  return xlsxBytes('Puzzle Man',[['Piece','Line','Index','Earlier index']].concat(rows),[26,60,10,14]);
+}
+const segSig=a=>{const g=segOf(a);return g?JSON.stringify(g.segs.map(x=>[x.name,x.codes])):'';};
+function needsSegWb(an){return S.deck.some(d=>d.key&&String(d.key).startsWith('seg:'+(withLal().length>1?an.name+':':''))&&(withLal().length>1||true))&&!!an.wb&&!!segOf(an);}
+function dlReqs(){
+  const out=[];
+  for(const an of withLal()){
+    if(!an.wb)continue;
+    out.push({an,k:'wb',label:'Distribution workbook',done:!!an.dl.wb,go:async()=>{download(new Blob([an.wb.bytes],{type:XLSX_MIME}),wbName(an));an.dl.wb=true;}});
+    if(!puzzleOff(an))out.push({an,k:'pm',label:'Puzzle man workbook',done:!!an.dl.pm,go:async()=>{download(new Blob([await puzzleWorkbook(an)],{type:XLSX_MIME}),pmWbName(an));an.dl.pm=true;}});
+    if(needsSegWb(an)){const sg=segSig(an);out.push({an,k:'seg',label:'Segments workbook',done:an.dl.seg===sg&&!!sg,go:async()=>{const f=await ensureSeg(an);download(new Blob([f.contentWindow.__segWorkbook()],{type:XLSX_MIME}),'Segments_'+slug(an.name||'analysis')+'.xlsx');an.dl.seg=segSig(an);}});}
+  }
+  return out;
+}
+function markSegDl(w){const an=S.list.find(x=>x.frames.seg&&x.frames.seg.contentWindow===w);if(an){an.dl.seg=segSig(an);renderGate();}}
+const gateOk=()=>dlReqs().every(r=>r.done);
+function renderGate(){
+  const G=$('dlGate'),R=dlReqs(),n=S.deck.length;
+  G.hidden=!n||!R.length;if(G.hidden){['dkPdf','dkPng','dkSvg'].forEach(i=>$(i).disabled=false);return;}
+  const multi=withLal().length>1,ok=R.every(r=>r.done);
+  G.className='gate'+(ok?' done':'');
+  G.innerHTML=ok?'<h4>Workbooks downloaded</h4><p style="margin:0;color:var(--ok)">You can export the presentation.</p>':
+    '<h4>Download the workbooks first</h4><p>The presentation can’t be exported until the workbooks behind it are downloaded, so the numbers and the slides stay together.</p>'+
+    R.map((r,i)=>'<div class="gr"><span class="nm">'+(multi?'<b>'+esc(r.an.name)+'</b> · ':'')+esc(r.label)+'</span>'+(r.done?'<span class="ok">✓ Downloaded</span>':'<button class="btn sm primary" data-gi="'+i+'" type="button">Download</button>')+'</div>').join('');
+  ['dkPdf','dkPng','dkSvg'].forEach(i=>{$(i).disabled=!ok;$(i).title=ok?'':'Download the workbooks above first';});
+  G.querySelectorAll('[data-gi]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await R[+b.dataset.gi].go();}catch(e){box($('deckMsg'),'err',esc(e.message||String(e)));}renderGate();});
+}
 function renderDeck(){
   const n=S.deck.length;
-  $('deckExport').hidden=!n;$('dkCount').textContent=n?n+' slide'+(n>1?'s':''):'';
+  renderGate();$('deckExport').hidden=!n;$('dkCount').textContent=n?n+' slide'+(n>1?'s':''):'';
   $('deckEmpty').hidden=!!n;$('deckMore').hidden=!n;$('deckView').hidden=!n;
   {const pos={};S.deck.forEach((d,i)=>{if(d.lock)(pos[d.lock]=pos[d.lock]||[]).push(i);});
    Object.values(pos).forEach(a=>{if(a.length<2||a[a.length-1]-a[0]!==a.length-1)a.forEach(i=>S.deck[i].lock=null);});}
@@ -4736,6 +4829,7 @@ async function addCurrent(){
 }
 const deckBase=()=>{const L=withLal();return 'Perfect_Match_Analysis'+(L.length?'_'+slug(L.length>1?L.map(a=>a.name).join('_'):(L[0].lal.client||L[0].name)):'');};
 async function exportPdf(){
+  if(!gateOk()){renderGate();return;}
   const P=$('deckPrint');P.innerHTML='';
   const imgs=S.deck.map(d=>{const i=new Image();i.src=d.url;P.appendChild(i);return i;});
   await Promise.all(imgs.map(i=>i.decode().catch(()=>{})));
@@ -4751,6 +4845,7 @@ async function svgToPngBytes(svg){
 }
 const storeEntry=(name,u)=>({name,method:0,crc:crc32(u),csize:u.length,usize:u.length,raw:u});
 async function exportZip(kind){
+  if(!gateOk()){renderGate();return;}
   const m=$('deckMsg');m.innerHTML='';
   try{
     const ents=[];
@@ -4897,8 +4992,8 @@ window.addEventListener('drop',e=>{e.preventDefault();document.body.classList.re
 $('anName').addEventListener('input',e=>{const an=S.a;an.name=e.target.value.trim()||an.name;renderAnBar();if(an.wb)$('wbName').textContent=wbName(an);});
 $('anName').addEventListener('change',e=>{const an=S.a;const v=e.target.value.trim();if(!v){e.target.value=an.name;return;}an.name=uniqueName(an,v);e.target.value=an.name;renderAnBar();if(an.wb)$('wbName').textContent=wbName(an);});
 $('addAn').addEventListener('click',addAn);
-$('dlWb').addEventListener('click',()=>{if(S.wb)download(new Blob([S.wb.bytes],{type:XLSX_MIME}),wbName(S.a));});
-$('dlAll').addEventListener('click',()=>{const ents=S.list.filter(a=>a.wb).map(a=>storeEntry(wbName(a),a.wb.bytes));download(new Blob([writeZip(ents)],{type:'application/zip'}),'Personicx_NS_Distributions.zip');});
+$('dlWb').addEventListener('click',()=>{if(S.wb){download(new Blob([S.wb.bytes],{type:XLSX_MIME}),wbName(S.a));S.a.dl.wb=true;}});
+$('dlAll').addEventListener('click',()=>{const ents=S.list.filter(a=>a.wb).map(a=>storeEntry(wbName(a),a.wb.bytes));S.list.filter(a=>a.wb).forEach(a=>a.dl.wb=true);download(new Blob([writeZip(ents)],{type:'application/zip'}),'Personicx_NS_Distributions.zip');});
 $('vtabs').addEventListener('click',e=>{const b=e.target.closest('.btn');if(b&&!b.disabled)showTab(b.dataset.v);});
 $('addSlide').addEventListener('click',addCurrent);
 $('startDeck').addEventListener('click',startDeck);$('startDeck2').addEventListener('click',startDeck);
