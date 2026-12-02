@@ -4998,6 +4998,10 @@ function pptxText(t,id){
   const runs=t.runs.map(r=>'<a:r><a:rPr lang="en-US" sz="'+Math.max(100,Math.round(r.size*PTPX*100))+'"'+(r.b?' b="1"':'')+(r.i?' i="1"':'')+(r.spc?' spc="'+r.spc+'"':'')+' dirty="0"><a:solidFill><a:srgbClr val="'+r.color+'">'+(r.alpha<1?'<a:alpha val="'+Math.round(r.alpha*100000)+'"/>':'')+'</a:srgbClr></a:solidFill><a:latin typeface="'+xe(r.font)+'"/><a:cs typeface="'+xe(r.font)+'"/></a:rPr><a:t>'+xe(r.text)+'</a:t></a:r>').join('');
   return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Text '+(id-2)+'"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm'+(t.rot?' rot="'+Math.round(t.rot*60000)+'"':'')+'><a:off x="'+Math.round(x*PX)+'" y="'+Math.round(t.y*PX)+'"/><a:ext cx="'+Math.round(w*PX)+'" cy="'+Math.round(t.h*PX)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="'+al+'"/>'+runs+'</a:p></p:txBody></p:sp>';
 }
+function pptxRect(q,id){
+  const adj=Math.round(Math.min(50000,q.rx/Math.min(q.w,q.h)*100000));
+  return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Text box background"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+Math.round(q.x*PX)+'" y="'+Math.round(q.y*PX)+'"/><a:ext cx="'+Math.round(q.w*PX)+'" cy="'+Math.round(q.h*PX)+'"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val '+adj+'"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="'+q.fill+'"><a:alpha val="'+Math.round(q.alpha*100000)+'"/></a:srgbClr></a:solidFill><a:ln w="'+Math.round(q.sw*PX)+'"><a:solidFill><a:srgbClr val="'+q.stroke+'"/></a:solidFill></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>';
+}
 // Split one slide's SVG into a text-free background picture plus its text as native, editable text boxes
 async function pptxSlide(svgStr){
   const host=document.createElement('div');host.style.cssText='position:fixed;left:-20000px;top:0;width:1504px;height:846px;overflow:hidden;visibility:hidden';
@@ -5024,9 +5028,12 @@ async function pptxSlide(svgStr){
         texts.push({x,y,w,h,rot,anchor,runs});
       }
     }
-    const bg=svg.cloneNode(true);bg.querySelectorAll('text').forEach(n=>n.remove());
+    const shapes=[],br=svg.querySelector('#boxG>rect');
+    if(br){const cs=getComputedStyle(br),m=br.getScreenCTM(),sc=Math.hypot(m.a,m.b),r=br.getBoundingClientRect(),h2=c=>{const v=/rgba?\(([^)]+)\)/.exec(c);if(!v)return 'FFFFFF';return v[1].split(',').slice(0,3).map(n=>Math.round(+n).toString(16).padStart(2,'0')).join('').toUpperCase();};
+      const sw=(parseFloat(cs.strokeWidth)||0)*sc;shapes.push({x:r.left-o.left+sw/2,y:r.top-o.top+sw/2,w:r.width-sw,h:r.height-sw,rx:(parseFloat(br.getAttribute('rx'))||0)*sc,fill:h2(cs.fill),alpha:parseFloat(cs.fillOpacity)||1,stroke:h2(cs.stroke),sw});}
+    const bg=svg.cloneNode(true);bg.querySelectorAll('text').forEach(n=>n.remove());if(br){const b2=bg.querySelector('#boxG>rect');if(b2)b2.remove();}
     if(!bg.getAttribute('xmlns'))bg.setAttribute('xmlns','http://www.w3.org/2000/svg');
-    return {png:await svgToPngBytes(new XMLSerializer().serializeToString(bg)),texts};
+    return {png:await svgToPngBytes(new XMLSerializer().serializeToString(bg)),texts,shapes};
   }finally{host.remove();}
 }
 function buildPptx(slides){  // slides:[{title,png:Uint8Array}]
@@ -5046,7 +5053,7 @@ function buildPptx(slides){  // slides:[{title,png:Uint8Array}]
   add('ppt/theme/theme1.xml',X+'<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Reflex Blu"><a:themeElements><a:clrScheme name="Reflex Blu"><a:dk1><a:srgbClr val="333333"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>'+clr('dk2','1B3A8C')+clr('lt2','E8EEF8')+clr('accent1','1B3A8C')+clr('accent2','FFC82D')+clr('accent3','073F83')+clr('accent4','666666')+clr('accent5','8FA6D6')+clr('accent6','F2F5FB')+clr('hlink','1B3A8C')+clr('folHlink','073F83')+'</a:clrScheme><a:fontScheme name="Reflex Blu"><a:majorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Office"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="28575"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>');
   const xe=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   slides.forEach((d,i)=>{
-    add('ppt/slides/slide'+(i+1)+'.xml',X+'<p:sld '+NS+'><p:cSld><p:spTree>'+grp+'<p:pic><p:nvPicPr><p:cNvPr id="2" name="Slide '+(i+1)+'" descr="'+xe(d.title)+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+W+'" cy="'+H+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'+(d.texts||[]).map((t,k)=>pptxText(t,3+k)).join('')+'</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>');
+    add('ppt/slides/slide'+(i+1)+'.xml',X+'<p:sld '+NS+'><p:cSld><p:spTree>'+grp+'<p:pic><p:nvPicPr><p:cNvPr id="2" name="Slide '+(i+1)+'" descr="'+xe(d.title)+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+W+'" cy="'+H+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'+(d.shapes||[]).map((q,k)=>pptxRect(q,3+k)).join('')+(d.texts||[]).map((t,k)=>pptxText(t,3+(d.shapes||[]).length+k)).join('')+'</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>');
     add('ppt/slides/_rels/slide'+(i+1)+'.xml.rels',X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+RT+'slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="'+RT+'image" Target="../media/image'+(i+1)+'.png"/></Relationships>');
     add('ppt/media/image'+(i+1)+'.png',d.png);
   });
@@ -5057,7 +5064,7 @@ async function exportPptx(){
   const m=$('deckMsg');m.innerHTML='';const b=$('dkPptx'),t=b.textContent;b.disabled=true;
   try{
     const sl=[];
-    for(let i=0;i<S.deck.length;i++){b.textContent='Building '+(i+1)+' of '+S.deck.length+'…';{const r=await pptxSlide(S.deck[i].svg);sl.push({title:S.deck[i].title||('Slide '+(i+1)),png:r.png,texts:r.texts});}}
+    for(let i=0;i<S.deck.length;i++){b.textContent='Building '+(i+1)+' of '+S.deck.length+'…';{const r=await pptxSlide(S.deck[i].svg);sl.push({title:S.deck[i].title||('Slide '+(i+1)),png:r.png,texts:r.texts,shapes:r.shapes});}}
     download(new Blob([buildPptx(sl)],{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'}),deckBase()+'.pptx');
   }catch(e){box(m,'err',esc(e.message||String(e)));}
   b.textContent=t;b.disabled=false;
