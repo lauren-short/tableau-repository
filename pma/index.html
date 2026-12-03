@@ -3282,6 +3282,7 @@ const vecA=r=>[1.6*((r.kids&&r.kids!=='No Children')?1:0),r.mar==='Married'?1:r.
 const side=i=>i>=120?0:i>=80?1:2;
 const d2v=(a,b)=>a.reduce((s,x,i)=>s+(x-b[i])*(x-b[i]),0);
 let lastLog=null;
+const MAX_CODES=12;
 function autoGroups(minShare,d2max,ratioMax){
   d2max=d2max==null?1.2:d2max;ratioMax=ratioMax||1.2;minShare=(minShare||5)/100;
   const R=S.rows.filter(r=>(r.cust||0)>0||(r.mkt||0)>0);if(!R.length)return [];
@@ -3307,11 +3308,16 @@ function autoGroups(minShare,d2max,ratioMax){
     }
     if(!best)break;LG.merged.push({a:best.a.lab,b:best.b.lab,ia:Math.round(best.a.idx),ib:Math.round(best.b.idx)});best.a.mem=best.a.mem.concat(best.b.mem);cl=cl.filter(x=>x!==best.b);
   }
+  LG.max=MAX_CODES;LG.split=[];
+  {const nx=[];for(const c of cl){if(c.mem.length<=MAX_CODES){nx.push(c);continue;}
+    const k=Math.ceil(c.mem.length/MAX_CODES),srt=c.mem.slice().sort((a,b)=>S.by[b].idx-S.by[a].idx),sz=Math.ceil(srt.length/k);
+    for(let i=0;i<k;i++)nx.push({s:c.s,lab:c.lab,mem:srt.slice(i*sz,(i+1)*sz)});LG.split.push({a:c.lab,n:c.mem.length,k});}
+   cl=nx;}
   cl.forEach(upd);LG.final=cl.length;lastLog=LG;
   const out=cl.sort((a,b)=>b.idx-a.idx).map(c=>c.mem.sort());
   // codes with no customers and no market still need a home: the nearest neighbour by index
   const none=S.rows.filter(r=>!((r.cust||0)>0||(r.mkt||0)>0)).map(r=>r.code);
-  if(none.length&&out.length)out[out.length-1]=out[out.length-1].concat(none).sort();
+  if(out.length)for(const cd of none){const t=out.reduce((a,b)=>a.length<=b.length?a:b);t.push(cd);t.sort();}
   return out;
 }
 function describe(codes){
@@ -3345,12 +3351,14 @@ function workingName(s,used){
   const p={Families:'Families',Couples:'Couples',Singles:'Singles',Seniors:'Seniors',Young:'Young Adults'}[d.persona]||'Households';
   let n=b.short+' '+p,k=2;while(used.has(n))n=b.short+' '+p+' '+(k++);used.add(n);return n;
 }
+const $k=n=>n>=1e6?'$'+(n/1e6).toFixed(1).replace(/\.0$/,'')+'M':'$'+Math.round(n/1000)+'K';
+// every flag uses the same sentence shape: "<Measure> is <much higher|much lower|N bands higher|N bands lower> than the segment (<code> vs <segment>)."
 function fitIssues(s,code){
   const r=S.by[code];if(!r||!(r.cust>0||r.mkt>0))return [];
   const d=describe(s.codes),out=[];
-  if(r.avgAge<60){if(r.avgInc&&d.inc&&(r.avgInc/d.inc>2.5||d.inc/r.avgInc>2.5))out.push('income '+fmt(r.avgInc/1000)+'K vs segment '+fmt(d.inc/1000)+'K');}
-  else if(r.avgNW&&d.nw&&(r.avgNW/d.nw>4||d.nw/r.avgNW>4))out.push('net worth far from the segment');
-  const gap=Math.abs(bandOf(r.idx)-bandOf(segIdx(s)));if(gap>=2)out.push('index '+Math.round(r.idx)+' is '+gap+' bands from the segment');
+  if(r.avgAge<60){if(r.avgInc&&d.inc&&(r.avgInc/d.inc>2.5||d.inc/r.avgInc>2.5))out.push('Income is much '+(r.avgInc>d.inc?'higher':'lower')+' than the segment ('+$k(r.avgInc)+' vs '+$k(d.inc)+').');}
+  else if(r.avgNW&&d.nw&&(r.avgNW/d.nw>4||d.nw/r.avgNW>4))out.push('Net worth is much '+(r.avgNW>d.nw?'higher':'lower')+' than the segment ('+$k(r.avgNW)+' vs '+$k(d.nw)+').');
+  const si=segIdx(s),gap=Math.abs(bandOf(r.idx)-bandOf(si));if(gap>=2)out.push('Index is '+gap+' bands '+(r.idx>si?'higher':'lower')+' than the segment ('+Math.round(r.idx)+' vs '+Math.round(si)+').');
   return out;
 }
 function centroid(codes,skip){
@@ -3493,7 +3501,7 @@ function renderMain(){
 <label class="f">Picture</label><div class="photo"><div class="thumb" style="${s.photo?`background-image:url(${s.photo})`:''}"></div><label class="btn sm" style="cursor:pointer">${s.photo?'Replace picture':'Upload picture'}<input type="file" id="photoIn" accept="image/*" hidden></label>${s.photo?'<button class="btn sm" id="photoDel" type="button">Remove</button>':''}</div><div class="hint">Custom for each client and segment. Without one the card is plain navy with the same text box.</div>
 <label class="f">Index</label><div style="font-size:13.5px"><b>${Math.round(st.idx)}</b> — ${BANDS[b].name} · ${Math.round(st.share*100)}% of customers vs ${Math.round(st.mshare*100)}% of the market${s.prev!=null?` · earlier index ${Math.round(s.prev)}${bandFlag(s)?' <span class="flag">'+esc(bandFlag(s))+'</span>':''}`:''}</div>
 <label class="f">Personicx codes in this segment (${s.codes.length}) ${S.locked?'<span class="flag">locked</span> <button class="btn sm" id="unlock" type="button">Unlock…</button>':''}</label>
-<div class="chips" id="codeChips">${s.codes.slice().sort().map(c=>{const iss=fitIssues(s,c),r=S.by[c];return `<button class="code${iss.length?' bad':''}${S.locked?' lock':''}" ${S.locked?'':'draggable="true" '}data-c="${c}" type="button" title="${esc((r?r.name+' · index '+Math.round(r.idx):'')+(iss.length?' · worth a look: '+iss.join('; '):''))}">${c}<small>${r?Math.round(r.idx):''}</small></button>`;}).join('')||'<span class="hint">No codes yet.</span>'}</div>
+<div class="chips" id="codeChips">${s.codes.slice().sort().map(c=>{const iss=fitIssues(s,c),r=S.by[c];return `<button class="code${iss.length?' bad':''}${S.locked?' lock':''}" ${S.locked?'':'draggable="true" '}data-c="${c}" type="button" title="${esc((r?r.name+' · index '+Math.round(r.idx):'')+(iss.length?' · worth a look: '+iss.join(' '):''))}">${c}<small>${r?Math.round(r.idx):''}</small></button>`;}).join('')||'<span class="hint">No codes yet.</span>'}</div>
 <div class="hint">${S.locked?'Codes are locked to the existing segmentation.':'Click a code to move it to another segment. Amber ones sit oddly with the rest of the segment.'}</div>
 ${S.showLtv?`<label class="f">${esc(S.ltvLabel||'LTV')}</label><input type="text" id="ltvIn" value="${esc(s.ltv||'')}" placeholder="$0.00" style="width:140px">`:''}
 <label class="f">Card details <span style="text-transform:none;font-weight:500">(filled from the data — edit freely)</span></label>
@@ -3537,7 +3545,11 @@ function wireMain(s){
   const li=$('ltvIn');if(li)li.oninput=()=>{s.ltv=li.value.trim()||null;refreshStage(s);};
   const ln=$('lines');if(ln)ln.oninput=()=>{s.lines=ln.value.split('\n').map(x=>x.trim()).filter(Boolean);refreshStage(s);};
   const lr=$('linesReset');if(lr)lr.onclick=()=>{s.lines=null;render();};
-  const mb=$('mergeBtn');if(mb)mb.onclick=()=>{const t=segById($('mergeSel').value);if(!t)return;t.codes=t.codes.concat(s.codes).sort();S.segs=S.segs.filter(x=>x!==s);S.sel=t.id;render();};
+  const mb=$('mergeBtn');if(mb)mb.onclick=()=>{const t=segById($('mergeSel').value);if(!t)return;
+    if(!S.locked&&t.codes.length+s.codes.length>MAX_CODES){S.warn='Merging “'+esc(s.name)+'” ('+s.codes.length+' codes) into “'+esc(t.name)+'” ('+t.codes.length+' codes) would pass the '+MAX_CODES+'-code limit. Move some codes out first.';render();return;}
+    const snap=S.segs.map(x=>Object.assign({},x,{codes:x.codes.slice()})),sel=S.sel;
+    t.codes=t.codes.concat(s.codes).sort();S.segs=S.segs.filter(x=>x!==s);S.sel=t.id;
+    S.undoFn=()=>{S.segs=snap;S.sel=sel;};S.toast='Merged “'+esc(s.name)+'” into “'+esc(t.name)+'”.';render();};
   const ds=$('delSeg');if(ds)ds.onclick=()=>delSeg(s);
 }
 function openMove(btn,code,from){
@@ -3550,7 +3562,7 @@ function openMove(btn,code,from){
 <b>Income</b><span>${esc(r.inc||'')} · avg ${$$(r.avgInc)}${fd?` <i style="color:var(--mut)">(segment median ${$$(fd.inc)})</i>`:''}</span>
 <b>Net worth</b><span>${esc(r.nwr||'')} · avg ${$$(r.avgNW)}${fd?` <i style="color:var(--mut)">(segment median ${$$(fd.nw)})</i>`:''}</span>
 ${from?`<b>Segment</b><span>${esc(from.name)}</span>`:''}</div>`:'';
-  p.innerHTML=`<h4>Code ${code}${r?' · '+esc(r.name):''}</h4>${hl}${iss.length?`<p style="color:var(--warn)"><b>Worth a look:</b> ${esc(iss.join('; '))}${(()=>{const bh=betterHome(code,from);return bh?`<br><b>Suggested:</b> ${esc(bh.seg.name)} (index ${Math.round(segIdx(bh.seg))}) <button class="btn sm" id="mvSug" data-to="${bh.seg.id}" type="button" style="margin-top:4px">Move there</button>`:'<br>No other segment fits clearly better — consider a new one.';})()}</p>`:''}${S.locked?'<p>Codes are locked to the existing segmentation.</p><div class="row2"><button class="btn sm" id="mvX" type="button">Close</button></div>':`<select id="mvSel"><option value="">Move to…</option>${S.segs.filter(x=>x!==from).map(x=>`<option value="${x.id}">${esc(x.name)} (${Math.round(segIdx(x))})</option>`).join('')}${from?'<option value="__none">No segment</option>':''}<option value="__new">A new segment</option></select><div class="row2"><button class="btn sm" id="mvX" type="button">Close</button><button class="btn sm primary" id="mvGo" type="button">Move</button></div>`}`;
+  p.innerHTML=`<h4>Code ${code}${r?' · '+esc(r.name):''}</h4>${hl}${iss.length?`<p style="color:var(--warn)"><b>Worth a look:</b> ${esc(iss.join(' '))}${(()=>{const bh=betterHome(code,from);return bh?`<br><b>Suggested:</b> ${esc(bh.seg.name)} (index ${Math.round(segIdx(bh.seg))}) <button class="btn sm" id="mvSug" data-to="${bh.seg.id}" type="button" style="margin-top:4px">Move there</button>`:'<br>No other segment fits clearly better — consider a new one.';})()}</p>`:''}${S.locked?'<p>Codes are locked to the existing segmentation.</p><div class="row2"><button class="btn sm" id="mvX" type="button">Close</button></div>':`<select id="mvSel"><option value="">Move to…</option>${S.segs.filter(x=>x!==from).map(x=>`<option value="${x.id}">${esc(x.name)} (${Math.round(segIdx(x))})</option>`).join('')}${from?'<option value="__none">No segment</option>':''}<option value="__new">A new segment</option></select><div class="row2"><button class="btn sm" id="mvX" type="button">Close</button><button class="btn sm primary" id="mvGo" type="button">Move</button></div>`}`;
   p.hidden=false;p.style.width='330px';p.style.left=Math.min(innerWidth-345,Math.max(8,rect.left))+'px';p.style.top=Math.max(8,Math.min(innerHeight-p.offsetHeight-8,rect.bottom+6))+'px';
   $('mvX').onclick=()=>p.hidden=true;
   const sg=$('mvSug');if(sg&&!S.locked)sg.onclick=()=>{moveCode(code,sg.dataset.to);p.hidden=true;render();};
@@ -3588,16 +3600,20 @@ function newSeg(){
       note=`Added “${esc(g.name)}” (${small.length} code${small.length>1?'s':''}, index ${Math.round(segIdx(g))}) by splitting the most mixed segment, “${esc(pn)}”, which is now index ${Math.round(segIdx(best.p))}.`;}
     else{g=mk([]);note='Added an empty segment. There wasn’t a segment mixed enough to split.';}
   }
-  S.undo=before;S.toast=note;render();return g;
+  S.undo=before;S.undoFn=null;S.toast=note;render();return g;
 }
 function undoNew(){if(!S.undo)return;const keep=new Set(S.undo.map(x=>x.id));S.segs=S.segs.filter(g=>keep.has(g.id));S.undo.forEach(x=>{const g=segById(x.id);if(g)g.codes=x.codes;});S.undo=null;S.sel=S.segs[0]?S.segs[0].id:null;render();}
+function capMsg(t){return '“'+esc(t.name)+'” already has '+MAX_CODES+' codes, the most a segment can hold. Move one out first, or put this code in another segment.';}
 function moveCode(code,to){
+  if(to&&to!=='__new'&&!S.locked){const t=segById(to);if(t&&!t.codes.includes(code)&&t.codes.length>=MAX_CODES){S.warn=capMsg(t);return false;}}
+  S.warn=null;
   for(const s of S.segs)s.codes=s.codes.filter(c=>c!==code);
   if(to==='__new'){const n={id:uid(),name:'New segment',codes:[code],photo:null,lines:null,prev:null};S.segs.push(n);S.sel=n.id;}
   else if(to){const t=segById(to);if(t)t.codes=t.codes.concat([code]).sort();}
+  return true;
 }
 const pct=x=>(x*100).toFixed(1)+'%';
-function chipHTML(s,c){const r=S.by[c],iss=s?fitIssues(s,c):[],cc=colorOf(s);return `<button class="code${iss.length?' bad':''}${S.locked?' lock':''}" style="border-left:6px solid ${cc}" ${S.locked?'':'draggable="true" '}data-c="${c}" ${s?`data-s="${s.id}"`:''} type="button" title="${esc((r?r.name+' · index '+Math.round(r.idx):'')+(iss.length?' · worth a look: '+iss.join('; '):''))}">${c}<small>${r?Math.round(r.idx):''}</small></button>`;}
+function chipHTML(s,c){const r=S.by[c],iss=s?fitIssues(s,c):[],cc=colorOf(s);return `<button class="code${iss.length?' bad':''}${S.locked?' lock':''}" style="border-left:6px solid ${cc}" ${S.locked?'':'draggable="true" '}data-c="${c}" ${s?`data-s="${s.id}"`:''} type="button" title="${esc((r?r.name+' · index '+Math.round(r.idx):'')+(iss.length?' · worth a look: '+iss.join(' '):''))}">${c}<small>${r?Math.round(r.idx):''}</small></button>`;}
 function flaggedList(){const out=[];for(const g of S.segs)for(const c of g.codes){const iss=fitIssues(g,c);if(iss.length)out.push({code:c,seg:g,iss,bh:betterHome(c,g)});}return out;}
 function summaryHTML(){
   const L=S.log,sh=Math.round(S.tc?100:0),n=S.segs.length,fl=flaggedList();
@@ -3608,10 +3624,11 @@ function summaryHTML(){
     h+=`<ol style="margin:0 0 8px;padding-left:20px"><li><b>Sorted each of the ${L.codes} codes by receptivity and life stage.</b> Receptive (index 120+), neutral (80–119) or resistant (under 80), then families with kids, seniors (avg age 60+), young adults (under 36), married couples or singles. That gave ${L.cells} starting groups.</li>
 <li><b>Folded in groups too small to stand alone</b> (under ${L.minShare}% of customers), joining the closest group on the same side by kids, marital status, age, income and net worth.${L.folded.length?'<ul style="margin:4px 0 0;padding-left:18px">'+L.folded.map(f=>`<li>${esc(f.a)} (${f.n} code${f.n>1?'s':''}, ${(f.share*100).toFixed(1)}% of customers) → ${esc(f.b)}${f.same?'':' <i>(no group on its side was close, so it crossed over)</i>'}</li>`).join('')+'</ul>':' None needed.'}</li>
 <li><b>Merged near-identical neighbours</b> on the same side whose profiles are alike and whose indexes are within 20% of each other.${L.merged.length?'<ul style="margin:4px 0 0;padding-left:18px">'+L.merged.map(m=>`<li>${esc(m.a)} (${m.ia}) + ${esc(m.b)} (${m.ib})</li>`).join('')+'</ul>':' None needed.'}</li>
+<li><b>Capped each segment at ${L.max||MAX_CODES} codes</b> so no segment becomes a catch-all.${L.split&&L.split.length?'<ul style="margin:4px 0 0;padding-left:18px">'+L.split.map(x=>`<li>${esc(x.a)} (${x.n} codes) → ${x.k} segments, split by index</li>`).join('')+'</ul>':' None needed.'}</li>
 <li><b>Result: ${L.final} segment${L.final>1?'s':''}.</b> Each segment’s index is its customer share divided by its market share, rounded, and the band comes from that rounded index.${moved?` You’ve since moved ${moved} code${moved>1?'s':''} away from the suggestion.`:''}</li></ol>`;
   }else h+='<p style="margin:0 0 8px">These segments were loaded from a saved project, so the original reasoning isn’t available. The flags below still apply.</p>';
-  h+=`<div class="hint" style="margin:0 0 8px">A code is flagged when its average income is more than 2.5× away from its segment’s (under age 60), its net worth is more than 4× away (age 60+), or its own index sits two or more bands from the segment’s. The suggestion is the other segment whose profile and index fit it best, shown only when it fits clearly better than where it is now.</div>`;
-  if(fl.length)h+=`<table class="tbl"><tr><th>Code</th><th>Now in</th><th>Why it’s flagged</th><th>Suggested</th><th></th></tr>${fl.map(f=>{const r=S.by[f.code];return `<tr><td><button class="code" data-c="${f.code}" data-s="${f.seg.id}" type="button"><b>${f.code}</b><small>${Math.round(r.idx)}</small></button> ${esc(r.name||'')}</td><td>${esc(f.seg.name)}</td><td>${esc(f.iss.join('; '))}</td><td>${f.bh?esc(f.bh.seg.name)+' <span class="hint">(index '+Math.round(segIdx(f.bh.seg))+')</span>':'<span class="hint">No clearly better fit. Keep, or start a new segment.</span>'}</td><td>${f.bh&&!S.locked?`<button class="btn sm" data-sugc="${f.code}" data-sugt="${f.bh.seg.id}" type="button">Move</button>`:''}</td></tr>`;}).join('')}</table>`;
+  h+=`<div class="hint" style="margin:0 0 8px">A code is marked <b>worth a look</b> when its average income is more than 2.5× away from its segment’s (under age 60), its net worth is more than 4× away (age 60+), or its own index sits two or more bands from the segment’s. The suggestion is the other segment whose profile and index fit it best, shown only when it fits clearly better than where it is now.</div>`;
+  if(fl.length)h+=`<table class="tbl"><tr><th>Code</th><th>Now in</th><th>Worth a look</th><th>Suggested</th><th></th></tr>${fl.map(f=>{const r=S.by[f.code];return `<tr><td><button class="code" data-c="${f.code}" data-s="${f.seg.id}" type="button"><b>${f.code}</b><small>${Math.round(r.idx)}</small></button> ${esc(r.name||'')}</td><td>${esc(f.seg.name)}</td><td>${esc(f.iss.join(' '))}</td><td>${f.bh?esc(f.bh.seg.name)+' <span class="hint">(index '+Math.round(segIdx(f.bh.seg))+')</span>':'<span class="hint">No clearly better fit. Keep, or start a new segment.</span>'}</td><td>${f.bh&&!S.locked?`<button class="btn sm" data-sugc="${f.code}" data-sugt="${f.bh.seg.id}" type="button">Move</button>`:''}</td></tr>`;}).join('')}</table>`;
   else h+='<div class="box ok" style="margin:0">No codes are flagged. Every code sits comfortably with its segment.</div>';
   return h+'</div></details>';
 }
@@ -3652,7 +3669,7 @@ function renderCodes(){
   rows.forEach(r=>{const s=segOf[r.code],iss=s?fitIssues(s,r.code):[],bc=colorOf(s);
     if(co.k==='seg'&&s!==prevS){const n=s?s.codes.length:rows.filter(x=>!segOf[x.code]).length;h+=`<tr><td colspan="14" style="background:${bc};color:#fff;font-weight:800;padding:7px 10px">${s?esc(s.name)+' · index '+Math.round(segIdx(s)):'Not in a segment'} · ${n} code${n>1?'s':''}</td></tr>`;}
     prevS=s;
-    h+=`<tr style="background:${iss.length?'#fffaf0':bc+'14'};box-shadow:inset 7px 0 0 ${bc}"><td><button class="code" data-c="${r.code}" ${s?`data-s="${s.id}"`:''} type="button"><b>${r.code}</b></button></td><td>${esc(r.name||'')}</td><td class="n">${fmt(r.cust||0)}</td><td class="n">${pct(S.tc?(r.cust||0)/S.tc:0)}</td><td class="n">${fmt(r.mkt||0)}</td><td class="n">${pct(S.tm?(r.mkt||0)/S.tm:0)}</td><td class="n ixb">${Math.round(r.idx)}</td><td class="n">${Math.round(r.avgAge||0)}</td><td>${esc(r.kids||'')}</td><td>${esc(r.mar||'')}</td><td class="n">$${fmt(r.avgInc||0)}</td><td class="n">$${fmt(r.avgNW||0)}</td><td><select data-mv="${r.code}" style="border-left:7px solid ${bc}"${S.locked?' disabled':''}>${opts(s&&s.id)}</select></td><td class="hint" style="margin:0">${esc(iss.join('; '))}${iss.length?(()=>{const bh=betterHome(r.code,s);return bh?` → <b>${esc(bh.seg.name)}</b>`:'';})():''}</td></tr>`;});
+    h+=`<tr style="background:${iss.length?'#fffaf0':bc+'14'};box-shadow:inset 7px 0 0 ${bc}"><td><button class="code" data-c="${r.code}" ${s?`data-s="${s.id}"`:''} type="button"><b>${r.code}</b></button></td><td>${esc(r.name||'')}</td><td class="n">${fmt(r.cust||0)}</td><td class="n">${pct(S.tc?(r.cust||0)/S.tc:0)}</td><td class="n">${fmt(r.mkt||0)}</td><td class="n">${pct(S.tm?(r.mkt||0)/S.tm:0)}</td><td class="n ixb">${Math.round(r.idx)}</td><td class="n">${Math.round(r.avgAge||0)}</td><td>${esc(r.kids||'')}</td><td>${esc(r.mar||'')}</td><td class="n">$${fmt(r.avgInc||0)}</td><td class="n">$${fmt(r.avgNW||0)}</td><td><select data-mv="${r.code}" style="border-left:7px solid ${bc}"${S.locked?' disabled':''}>${opts(s&&s.id)}</select></td><td class="hint" style="margin:0">${esc(iss.join(' '))}${iss.length?(()=>{const bh=betterHome(r.code,s);return bh?` → <b>${esc(bh.seg.name)}</b>`:'';})():''}</td></tr>`;});
   T.innerHTML=h+'</tbody></table></div>';
 }
 $('tbl').addEventListener('change',e=>{
@@ -3678,7 +3695,7 @@ document.addEventListener('dragstart',e=>{const c=e.target.closest&&e.target.clo
 document.addEventListener('dragend',e=>{dragCode=null;document.querySelectorAll('.drag,.dropt').forEach(x=>x.classList.remove('drag','dropt'));});
 document.addEventListener('dragover',e=>{const t=e.target.closest&&e.target.closest('[data-drop]');document.querySelectorAll('.dropt').forEach(x=>{if(x!==t)x.classList.remove('dropt');});if(!dragCode||!t)return;e.preventDefault();e.dataTransfer.dropEffect='move';t.classList.add('dropt');});
 document.addEventListener('drop',e=>{const t=e.target.closest&&e.target.closest('[data-drop]');if(!dragCode||!t)return;e.preventDefault();const c=dragCode;dragCode=null;moveCode(c,t.dataset.drop);if(t.dataset.drop==='__new')S.sel=S.segs[S.segs.length-1].id;render();});
-$('msg').addEventListener('click',e=>{if(e.target.id==='undoNew')undoNew();});
+$('msg').addEventListener('click',e=>{if(e.target.id==='undoNew'){if(S.undoFn){const f=S.undoFn;S.undoFn=null;S.undo=null;f();render();}else undoNew();}});
 $('pgNav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.page=b.dataset.p;render();});
 function render(){
   S.notes=[];if(S.page==='slides'){renderList();renderMain();}else if(S.page==='code')renderCodes();else if(S.page==='brief')renderBrief();else renderTable();
@@ -3688,7 +3705,8 @@ function render(){
   let m='';
   if(dp.length)m+='<div class="box err">Code'+(dp.length>1?'s':'')+' '+dp.slice(0,8).join(', ')+' appear'+(dp.length>1?'':'s')+' in more than one segment.</div>';
   if(un.length&&S.page!=='table')m+='<div class="box warn">'+un.length+' code'+(un.length>1?'s are':' is')+' not in any segment ('+un.slice(0,12).join(', ')+(un.length>12?'…':'')+'). Click a code to place '+(un.length>1?'them':'it')+'.</div>';
-  if(S.toast){m+='<div class="box ok">'+S.toast+(S.undo?' <button class="btn sm" id="undoNew" type="button" style="margin-left:8px">Undo</button>':'')+'</div>';S.toast=null;}
+  if(S.toast){m+='<div class="box ok">'+S.toast+((S.undo||S.undoFn)?' <button class="btn sm" id="undoNew" type="button" style="margin-left:8px">Undo</button>':'')+'</div>';S.toast=null;}
+  if(S.warn){m+='<div class="box warn">'+S.warn+'</div>';S.warn=null;}
   if(S.drift)m+='<div class="box info">'+S.drift+'</div>';
   $('msg').innerHTML=m;
   $('modeSeg').querySelectorAll('.btn').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
@@ -3769,7 +3787,7 @@ window.__segWorkbook=function(){
   S.rows.forEach((r,i)=>{const rr=F+i,sg=S.segs.find(s=>s.codes.includes(r.code));
     const iss=sg?fitIssues(sg,r.code):[];
     cm[rr-1]=[{v:r.code},{v:r.name||''},{v:segOf[r.code]||'',s:6},{f:`IFERROR(INDEX('Segment Summary'!$B$${SUM0}:$B$${SUM0+Math.max(k,1)+30},MATCH(C${rr},'Segment Summary'!$A$${SUM0}:$A$${SUM0+Math.max(k,1)+30},0)),"")`,v:sg?sg.name:''},
-      {v:r.cust||0,s:4},{v:r.mkt||0,s:4},{f:`IF(AND(F${rr}>0,$F$${T}>0),(E${rr}/$E$${T})/(F${rr}/$F$${T})*100,0)`,v:r.idx,s:5},{v:r.kids||''},{v:r.mar||''},{v:r.avgAge!=null?Math.round(r.avgAge):''},{v:r.avgInc||'',s:4},{v:r.avgNW||'',s:4},{v:iss.join('; ')}];});
+      {v:r.cust||0,s:4},{v:r.mkt||0,s:4},{f:`IF(AND(F${rr}>0,$F$${T}>0),(E${rr}/$E$${T})/(F${rr}/$F$${T})*100,0)`,v:r.idx,s:5},{v:r.kids||''},{v:r.mar||''},{v:r.avgAge!=null?Math.round(r.avgAge):''},{v:r.avgInc||'',s:4},{v:r.avgNW||'',s:4},{v:iss.join(' ')}];});
   cm[T-1]=[{v:'Total',s:2},'','','',{f:`SUM(E${F}:E${L})`,v:totC,s:9},{f:`SUM(F${F}:F${L})`,v:totM,s:9}];
   const wb='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Segment Summary" sheetId="1" r:id="rId1"/><sheet name="Code Map" sheetId="2" r:id="rId2"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>';
   return zip([['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
