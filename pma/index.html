@@ -4800,7 +4800,13 @@ async function grab(kind,an){                    // -> [{title,svg}] for one too
     return (await puzzlePlan(an))[0].items;      // the plain puzzle man; pieces and groups are chosen in the checklist
   }
   const f=await ensureBubble(an),w=f.contentWindow;
-  if(kind==='chart'){if(!w.__lastSVG)throw new Error('The bubble chart isn’t ready yet.');const c=cmpTxt(w);return [{title:(c&&other?'':pre)+'Bubble chart'+c,svg:w.__lastSVG,key:'chart:'+an.name+(cmpOn(w)?':cmp':'')}];}
+  if(kind==='chart'){if(!w.__lastSVG)throw new Error('The bubble chart isn’t ready yet.');const c=cmpTxt(w);let title=(c&&other?'':pre)+'Bubble chart'+c,key='chart:'+an.name;
+    if(cmpOn(w)){ // every different comparison is its own slide: the key follows what the chart shows, so adding again after changing the filters makes a new slide
+      let h=5381;const sv=w.__lastSVG;for(let i=0;i<sv.length;i++)h=((h*33)^sv.charCodeAt(i))>>>0;key+=':cmp:'+h.toString(36);
+      try{const d=w.document,op=id=>{const e=d.getElementById(id);return e&&e.selectedOptions[0]?e.selectedOptions[0].text:'';},cr=d.getElementById('crossSel').value!=='off'?op('crossSel'):op('preset');if(cr)title+=' – '+cr;}catch(e){}
+      const base=title;let n=1;while(S.deck.some(x=>x.title===title&&x.key!==key))title=base+' ('+(++n)+')';}
+    else key+='';
+    return [{title,svg:w.__lastSVG,key}];}
   let pg=w.__getAppPages();if(!pg.length){w.__buildAppendix(false);pg=w.__getAppPages();}
   if(!pg.length)throw new Error('The appendix couldn’t be built from this workbook.');
   return pg.map(p=>({title:pre+'Appendix – '+p.band.name+(p.parts>1?' ('+p.part+' of '+p.parts+')':''),svg:p.svg,key:'app:'+an.name+':'+p.band.name+':'+p.part}));
