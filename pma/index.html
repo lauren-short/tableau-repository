@@ -552,8 +552,8 @@
           </div>
           <div class="osec">
             <label class="field"><span class="lbl">Show</span><select id="preset"><option value="changed">Segments that changed band</option><option value="movers">Biggest movers (up or down)</option><option value="up">Biggest increases</option><option value="down">Biggest decreases</option></select></label>
-            <label class="field" title="Index 120 is where Brand Receptive begins. Use this to look only at segments that cross it."><span class="lbl">Crossing 120</span><select id="crossSel"><option value="off">Off (any movement)</option><option value="any">Into or out of 120+</option><option value="in">Moved into 120+</option><option value="out">Moved out of 120+</option></select></label>
-            <label class="field"><span class="lbl">Max segments shown <span class="mut">(1&ndash;10)</span></span><input type="number" id="maxn" class="txt" style="width:90px" min="1" max="10" value="8"></label>
+            <label class="field" title="Index 120 is where Brand Receptive begins. Use this to look only at segments that cross it."><span class="lbl">Crossing 120</span><select id="crossSel"><option value="off">Off (any movement)</option><option value="any" selected>Into or out of 120+</option><option value="in">Moved into 120+</option><option value="out">Moved out of 120+</option></select></label>
+            <label class="field"><span class="lbl">Max segments shown <span class="mut">(1&ndash;20)</span></span><input type="number" id="maxn" class="txt" style="width:90px" min="1" max="20" value="10"></label>
           </div>
           <div class="osec">
             <div class="lbl">Include</div>
@@ -1189,7 +1189,7 @@ function runStandalone(){
   const subEl=$("subtitle"), cmpBtn=$("cmpToggle"), panel=$("cmpPanel"), pfile=$("pfile"), pname=$("pname"), psel=$("psheet"), pwrap=$("psheetwrap"),
         plabel=$("plabel"), clabel=$("clabel"), presetEl=$("preset"), maxEl=$("maxn"), dirChips=$("dirChips"), lifeChips=$("lifeChips");
   const DEFAULT_FILE="Choose distribution file (.xlsx / .csv)", DEFAULT_PREV="Choose previous year's file";
-  const S={cross:"off",compare:false,view:"move",preset:"changed",max:8,dirs:{up:true,down:true},lifes:new Set(LIFE_ORDER),excl:new Set(),incl:new Set(),autoSet:new Set(),segScope:"shown",sortKey:"seg",sortDir:"desc",tableMode:"codes",dec:0,prev:null,dirty:{p:false,c:false},all:[],shown:[],hdr:{move:[null,null,null,null],life:[null,null,null,null],lifeTot:[null,null,null,null]},heads:[],defaults:[]};
+  const S={cross:"any",compare:false,view:"move",preset:"changed",max:10,dirs:{up:true,down:true},lifes:new Set(LIFE_ORDER),excl:new Set(),incl:new Set(),autoSet:new Set(),segScope:"shown",sortKey:"seg",sortDir:"desc",tableMode:"codes",dec:0,prev:null,dirty:{p:false,c:false},all:[],shown:[],hdr:{move:[null,null,null,null],life:[null,null,null,null],lifeTot:[null,null,null,null]},heads:[],defaults:[]};
   const fail=e=>{ msg.style.display="block"; msg.textContent=e.message; status.textContent=""; };
   const emptyHTML=()=>{ const f=fileEl.files[0];
     return '<label for="file" class="drop"><div class="ic"><svg width="30" height="30" viewBox="0 0 16 16" fill="none" stroke="#002855" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11V2M4.5 5.5L8 2l3.5 3.5M2 10v3.5h12V10"/></svg></div>'
@@ -1256,7 +1256,7 @@ function runStandalone(){
     exp.forEach(b=>b.disabled=false);
     const notes=[];
     if(cmp.unmatched) notes.push(cmp.unmatched+" segment(s) in the current file weren't in the previous file.");
-    if(selr.total>selr.rows.length) notes.push("Showing "+selr.rows.length+" of "+selr.total+" matching segments \u2013 raise Max (up to 10) or narrow the filters.");
+    if(selr.total>selr.rows.length) notes.push("Showing "+selr.rows.length+" of "+selr.total+" matching segments \u2013 raise Max (up to 20) or narrow the filters.");
     const nRem=[...S.excl].filter(x=>S.autoSet.has(x)).length, nAdd=[...S.incl].filter(x=>!S.autoSet.has(x)&&S.all.some(r=>r.seg===x)).length;
     if(nRem||nAdd) notes.push("Edited by hand: "+nRem+" removed, "+nAdd+" added.");
     if(capped) notes.push(capped+" segment(s) left off \u2013 the table fits 10.");
@@ -1320,7 +1320,7 @@ function runStandalone(){
   qa("#sortDir button").forEach(b=>b.disabled=true);
   presetEl.onchange=()=>{ S.preset=presetEl.value; refresh(); };
   $("crossSel").onchange=()=>{ S.cross=$("crossSel").value; refresh(); };
-  maxEl.oninput=()=>{ S.max=Math.max(1,Math.min(10,parseInt(maxEl.value,10)||8)); refresh(); };
+  maxEl.oninput=()=>{ S.max=Math.max(1,Math.min(20,parseInt(maxEl.value,10)||10)); refresh(); };
   qa("#dirChips .tog").forEach(b=>b.onclick=()=>{ S.dirs[b.dataset.dir]=!S.dirs[b.dataset.dir]; b.classList.toggle("on",S.dirs[b.dataset.dir]); refresh(); });
   qa("#lifeChips .tog").forEach(b=>b.onclick=()=>{ const k=b.dataset.life; S.lifes.has(k)?S.lifes.delete(k):S.lifes.add(k); b.classList.toggle("on",S.lifes.has(k)); refresh(); });
 
@@ -1370,9 +1370,9 @@ function runStandalone(){
     fileEl.value=""; paste.value=""; pfile.value=""; window.__tables=null; window.__tag=null; window.__lastSVG=null; window.__result=null; window.__subtitle=""; subEl.value="";
     sel.innerHTML=""; wrap.hidden=true; psel.innerHTML=""; pwrap.hidden=true; status.textContent=""; adjEl.textContent=""; chipC.hidden=chipM.hidden=true; msg.style.display="none";
     fname_.textContent=DEFAULT_FILE; pname.textContent=DEFAULT_PREV; plabel.value=""; clabel.value="";
-    Object.assign(S,{dec:0,sortKey:"seg",sortDir:"desc",tableMode:"codes",segScope:"shown",cross:"off",hdr:{move:[null,null,null,null],life:[null,null,null,null],lifeTot:[null,null,null,null]},compare:false,view:"move",preset:"changed",max:8,prev:null,all:[],shown:[],excl:new Set(),incl:new Set(),autoSet:new Set(),dirty:{p:false,c:false},dirs:{up:true,down:true},lifes:new Set(LIFE_ORDER)});
+    Object.assign(S,{dec:0,sortKey:"seg",sortDir:"desc",tableMode:"codes",segScope:"shown",cross:"any",hdr:{move:[null,null,null,null],life:[null,null,null,null],lifeTot:[null,null,null,null]},compare:false,view:"move",preset:"changed",max:10,prev:null,all:[],shown:[],excl:new Set(),incl:new Set(),autoSet:new Set(),dirty:{p:false,c:false},dirs:{up:true,down:true},lifes:new Set(LIFE_ORDER)});
     cmpBtn.classList.remove("on"); cmpBtn.setAttribute("aria-pressed","false"); cmpBtn.setAttribute("aria-checked","false"); $("cmpBadge").hidden=true; panel.hidden=true; $("cmpStyle").hidden=true; segbar.hidden=true; segMenu.hidden=true; chipsEl.innerHTML="";
-    qa("#viewSeg button").forEach(x=>x.classList.toggle("on",x.dataset.view==="move")); dirChips.hidden=false; lifeChips.hidden=true; presetEl.value="changed"; maxEl.value=8; PCT_DEC=0; $("decSel").value="0"; $("sortKey").value="seg"; $("tblMode").value="codes"; $("tblModeWrap").hidden=true; qa("#sortDir button").forEach(x=>{ x.disabled=true; x.classList.toggle("on",x.dataset.dir==="desc"); }); $("crossSel").value="off";
+    qa("#viewSeg button").forEach(x=>x.classList.toggle("on",x.dataset.view==="move")); dirChips.hidden=false; lifeChips.hidden=true; presetEl.value="changed"; maxEl.value=10; PCT_DEC=0; $("decSel").value="0"; $("sortKey").value="seg"; $("tblMode").value="codes"; $("tblModeWrap").hidden=true; qa("#sortDir button").forEach(x=>{ x.disabled=true; x.classList.toggle("on",x.dataset.dir==="desc"); }); $("crossSel").value="any";
     qa("#dirChips .tog,#lifeChips .tog").forEach(x=>x.classList.add("on"));
     S.appOn=false; S.appPages=[]; appEl.innerHTML=""; tabsEl.hidden=true; appBtn.hidden=true; $("appStart").value=""; setTab("chart");
     exp.forEach(b=>b.disabled=true); ready(); stage.innerHTML=emptyHTML();
@@ -3282,7 +3282,7 @@ const vecA=r=>[1.6*((r.kids&&r.kids!=='No Children')?1:0),r.mar==='Married'?1:r.
 const side=i=>i>=120?0:i>=80?1:2;
 const d2v=(a,b)=>a.reduce((s,x,i)=>s+(x-b[i])*(x-b[i]),0);
 let lastLog=null;
-const MAX_CODES=12;
+const MAX_CODES=12,MAX_SEGS=12;
 function autoGroups(minShare,d2max,ratioMax){
   d2max=d2max==null?1.2:d2max;ratioMax=ratioMax||1.2;minShare=(minShare||5)/100;
   const R=S.rows.filter(r=>(r.cust||0)>0||(r.mkt||0)>0);if(!R.length)return [];
@@ -3313,7 +3313,14 @@ function autoGroups(minShare,d2max,ratioMax){
     const k=Math.ceil(c.mem.length/MAX_CODES),srt=c.mem.slice().sort((a,b)=>S.by[b].idx-S.by[a].idx),sz=Math.ceil(srt.length/k);
     for(let i=0;i<k;i++)nx.push({s:c.s,lab:c.lab,mem:srt.slice(i*sz,(i+1)*sz)});LG.split.push({a:c.lab,n:c.mem.length,k});}
    cl=nx;}
-  cl.forEach(upd);LG.final=cl.length;lastLog=LG;
+  cl.forEach(upd);
+  LG.maxSegs=MAX_SEGS;LG.limited=[];
+  while(cl.length>MAX_SEGS){let best=null;
+    for(let i=0;i<cl.length;i++)for(let j=i+1;j<cl.length;j++){const a=cl[i],b=cl[j];if(a.mem.length+b.mem.length>MAX_CODES)continue;
+      const d=d2v(a.v,b.v)+(a.s===b.s?0:1.5)+Math.abs(Math.log(Math.max(.001,a.idx)/Math.max(.001,b.idx)));if(!best||d<best.d)best={d,a,b};}
+    if(!best)break;LG.limited.push({a:best.a.lab,b:best.b.lab,ia:Math.round(best.a.idx),ib:Math.round(best.b.idx)});
+    best.a.mem=best.a.mem.concat(best.b.mem);cl=cl.filter(x=>x!==best.b);upd(best.a);}
+  LG.final=cl.length;lastLog=LG;
   const out=cl.sort((a,b)=>b.idx-a.idx).map(c=>c.mem.sort());
   // codes with no customers and no market still need a home: the nearest neighbour by index
   const none=S.rows.filter(r=>!((r.cust||0)>0||(r.mkt||0)>0)).map(r=>r.code);
@@ -3587,6 +3594,7 @@ function twoMeans(codes){
 }
 function newSeg(){
   if(S.locked){msg('info','Codes are locked to the existing segmentation. Unlock them to add a segment.');return null;}
+  if(S.segs.length>=MAX_SEGS){S.warn='A project can have at most '+MAX_SEGS+' segments. Merge two segments before adding another.';render();return null;}
   const before=S.segs.map(g=>({id:g.id,codes:g.codes.slice()})),used=new Set(S.segs.map(g=>g.name));
   const mk=codes=>{const g={id:uid(),name:'',codes:codes.slice().sort(),photo:null,lines:null,prev:null};g.name=workingName(g,used);S.segs.push(g);S.sel=g.id;return g;};
   let note='',g;
@@ -3606,6 +3614,7 @@ function undoNew(){if(!S.undo)return;const keep=new Set(S.undo.map(x=>x.id));S.s
 function capMsg(t){return '“'+esc(t.name)+'” already has '+MAX_CODES+' codes, the most a segment can hold. Move one out first, or put this code in another segment.';}
 function moveCode(code,to){
   if(to&&to!=='__new'&&!S.locked){const t=segById(to);if(t&&!t.codes.includes(code)&&t.codes.length>=MAX_CODES){S.warn=capMsg(t);return false;}}
+  if(to==='__new'&&!S.locked&&S.segs.length>=MAX_SEGS){const src=S.segs.find(x=>x.codes.includes(code));if(!src||src.codes.length>1){S.warn='A project can have at most '+MAX_SEGS+' segments. Merge two segments before starting another.';return false;}}
   S.warn=null;
   for(const s of S.segs)s.codes=s.codes.filter(c=>c!==code);
   if(to==='__new'){const n={id:uid(),name:'New segment',codes:[code],photo:null,lines:null,prev:null};S.segs.push(n);S.sel=n.id;}
@@ -3625,6 +3634,7 @@ function summaryHTML(){
 <li><b>Folded in groups too small to stand alone</b> (under ${L.minShare}% of customers), joining the closest group on the same side by kids, marital status, age, income and net worth.${L.folded.length?'<ul style="margin:4px 0 0;padding-left:18px">'+L.folded.map(f=>`<li>${esc(f.a)} (${f.n} code${f.n>1?'s':''}, ${(f.share*100).toFixed(1)}% of customers) → ${esc(f.b)}${f.same?'':' <i>(no group on its side was close, so it crossed over)</i>'}</li>`).join('')+'</ul>':' None needed.'}</li>
 <li><b>Merged near-identical neighbours</b> on the same side whose profiles are alike and whose indexes are within 20% of each other.${L.merged.length?'<ul style="margin:4px 0 0;padding-left:18px">'+L.merged.map(m=>`<li>${esc(m.a)} (${m.ia}) + ${esc(m.b)} (${m.ib})</li>`).join('')+'</ul>':' None needed.'}</li>
 <li><b>Capped each segment at ${L.max||MAX_CODES} codes</b> so no segment becomes a catch-all.${L.split&&L.split.length?'<ul style="margin:4px 0 0;padding-left:18px">'+L.split.map(x=>`<li>${esc(x.a)} (${x.n} codes) → ${x.k} segments, split by index</li>`).join('')+'</ul>':' None needed.'}</li>
+<li><b>Limited the list to ${L.maxSegs||MAX_SEGS} segments.</b>${L.limited&&L.limited.length?'<ul style="margin:4px 0 0;padding-left:18px">'+L.limited.map(m=>`<li>${esc(m.a)} (${m.ia}) + ${esc(m.b)} (${m.ib}), the closest pair</li>`).join('')+'</ul>':' None needed.'}</li>
 <li><b>Result: ${L.final} segment${L.final>1?'s':''}.</b> Each segment’s index is its customer share divided by its market share, rounded, and the band comes from that rounded index.${moved?` You’ve since moved ${moved} code${moved>1?'s':''} away from the suggestion.`:''}</li></ol>`;
   }else h+='<p style="margin:0 0 8px">These segments were loaded from a saved project, so the original reasoning isn’t available. The flags below still apply.</p>';
   h+=`<div class="hint" style="margin:0 0 8px">A code is marked <b>worth a look</b> when its average income is more than 2.5× away from its segment’s (under age 60), its net worth is more than 4× away (age 60+), or its own index sits two or more bands from the segment’s. The suggestion is the other segment whose profile and index fit it best, shown only when it fits clearly better than where it is now.</div>`;
